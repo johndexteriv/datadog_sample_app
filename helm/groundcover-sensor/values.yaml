@@ -1,5 +1,6 @@
 global:
-  groundcover_token: "gcik_AEBAAAC7_WKJQFDIZ_JYWIVSFF_LMU76ASA"
+  # Set your token in values.local.yaml (gitignored) or: helm install ... -f values.yaml -f values.local.yaml
+  groundcover_token: "REPLACE_WITH_YOUR_GROUNDCOVER_TOKEN"
   backend:
     enabled: false
   ingress:

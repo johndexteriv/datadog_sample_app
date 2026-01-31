@@ -13,3 +13,5 @@ helm install groundcover-sensor groundcover/groundcover-sensor -n groundcover --
 ```
 
 Place custom `values.yaml` (or `values-*.yaml`) in this directory.
+
+**Secrets:** Put real tokens in `values.local.yaml` (gitignored) and install with `-f values.yaml -f values.local.yaml` so credentials are not committed.
