@@ -1,0 +1,11 @@
+global:
+  groundcover_token: "gcik_AEBAAAC7_WKJQFDIZ_JYWIVSFF_LMU76ASA"
+  backend:
+    enabled: false
+  ingress:
+    site: experiments.platform-dev.grcv.io
+
+clusterId: "dexter-sample-java-app-eks"
+
+custom-metrics:
+  enabled: true

@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Datadog Sample App</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <h1>Datadog Sample App</h1>
+      <p class="subtitle">Users · Products · Orders · Health · Metrics</p>
+      <div class="health-badge" id="healthBadge">Checking…</div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="users" role="tab">Users</button>
+      <button class="tab" data-tab="products" role="tab">Products</button>
+      <button class="tab" data-tab="orders" role="tab">Orders</button>
+      <button class="tab" data-tab="health" role="tab">Health</button>
+      <button class="tab" data-tab="metrics" role="tab">Metrics</button>
+    </nav>
+
+    <main class="panels">
+      <!-- Users -->
+      <section class="panel active" id="panel-users" role="tabpanel">
+        <div class="panel-header">
+          <h2>Users</h2>
+          <button class="btn btn-primary" id="btn-new-user">New User</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr><th>ID</th><th>Name</th><th>Email</th><th>Role</th><th></th></tr>
+            </thead>
+            <tbody id="usersTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Products -->
+      <section class="panel" id="panel-products" role="tabpanel">
+        <div class="panel-header">
+          <h2>Products</h2>
+          <div class="search-row">
+            <input type="text" id="productSearch" placeholder="Search products…" class="input">
+            <button class="btn btn-secondary" id="btn-search-products">Search</button>
+            <button class="btn btn-primary" id="btn-new-product">New Product</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr><th>ID</th><th>Name</th><th>Description</th><th>Price</th><th>Stock</th></tr>
+            </thead>
+            <tbody id="productsTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Orders -->
+      <section class="panel" id="panel-orders" role="tabpanel">
+        <div class="panel-header">
+          <h2>Orders</h2>
+          <button class="btn btn-primary" id="btn-new-order">New Order</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr><th>ID</th><th>User ID</th><th>Total</th><th>Status</th><th>Products</th></tr>
+            </thead>
+            <tbody id="ordersTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Health -->
+      <section class="panel" id="panel-health" role="tabpanel">
+        <div class="panel-header">
+          <h2>Health &amp; Status</h2>
+        </div>
+        <div class="health-cards">
+          <div class="card">
+            <h3>API Health</h3>
+            <pre id="healthJson" class="json-block"></pre>
+          </div>
+          <div class="card">
+            <h3>Readiness</h3>
+            <pre id="readyJson" class="json-block"></pre>
+          </div>
+          <div class="card">
+            <h3>Liveness</h3>
+            <pre id="liveJson" class="json-block"></pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- Metrics -->
+      <section class="panel" id="panel-metrics" role="tabpanel">
+        <div class="panel-header">
+          <h2>Metrics Demo</h2>
+          <button class="btn btn-secondary" id="btn-refresh-metrics">Refresh</button>
+        </div>
+        <div class="metrics-cards">
+          <div class="card">
+            <h3>Demo metrics</h3>
+            <pre id="metricsJson" class="json-block"></pre>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modals -->
+  <div class="modal-overlay" id="modalOverlay">
+    <div class="modal" id="modalContent"></div>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/ui.js"></script>
+</body>
+</html>
