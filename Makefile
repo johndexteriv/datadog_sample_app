@@ -1,4 +1,4 @@
-.PHONY: build run docker-build docker-run deploy deploy-eks clean test generate-traces
+.PHONY: build run docker-build docker-run deploy deploy-eks deploy-otel clean test generate-traces
 
 # Build the application
 build:
@@ -36,6 +36,13 @@ deploy:
 	kubectl apply -f k8s/namespace.yaml
 	kubectl apply -f k8s/deployment.yaml
 	kubectl apply -f k8s/service.yaml
+
+# Deploy OpenTelemetry Collector to EKS (ConfigMap + DaemonSet in default namespace).
+# Create secret first: kubectl create secret generic groundcover-api-key -n default --from-literal=api-key='YOUR_GROUNDCOVER_API_KEY'
+deploy-otel:
+	kubectl apply -f otel-collector-config.yaml
+	kubectl apply -f otel-collector-daemonset.yaml
+	kubectl apply -f otel-collector-service.yaml
 
 # Push image to ECR and fix ImagePullBackOff (run from repo root; requires AWS CLI + Terraform ECR output)
 push-ecr:

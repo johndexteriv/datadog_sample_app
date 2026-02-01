@@ -7,26 +7,24 @@ RUN mvn clean package -DskipTests
 FROM eclipse-temurin:17-jre-alpine
 WORKDIR /app
 
-# Install Datadog Java Agent
+# OpenTelemetry Java agent (sends OTLP to collector; replace Datadog agent)
+ARG OTEL_AGENT_VERSION=1.32.0
 RUN apk add --no-cache curl && \
-    curl -Lo /app/dd-java-agent.jar https://dtdg.co/latest-java-tracer && \
+    curl -sSLo /app/opentelemetry-javaagent.jar \
+    "https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v${OTEL_AGENT_VERSION}/opentelemetry-javaagent-${OTEL_AGENT_VERSION}.jar" && \
     apk del curl
 
 # Copy application JAR
 COPY --from=build /app/target/*.jar app.jar
 
-# Expose port
 EXPOSE 8080
 
-# Run with Datadog Java Agent
+# Run with OpenTelemetry Java agent. OTEL_* env vars set in k8s deployment (OTEL_EXPORTER_OTLP_ENDPOINT → collector).
 ENTRYPOINT ["java", \
-    "-javaagent:/app/dd-java-agent.jar", \
-    "-Ddd.service=datadog-sample-app", \
-    "-Ddd.env=${DD_ENV:-production}", \
-    "-Ddd.version=${DD_VERSION:-1.0.0}", \
-    "-Ddd.trace.enabled=true", \
-    "-Ddd.logs.injection=true", \
-    "-Ddd.profiling.enabled=true", \
-    "-Ddd.trace.analytics.enabled=true", \
-    "-Ddd.trace.sample.rate=1.0", \
+    "-javaagent:/app/opentelemetry-javaagent.jar", \
+    "-Dotel.service.name=datadog-sample-app", \
+    "-Dotel.env=production", \
+    "-Dotel.traces.exporter=otlp", \
+    "-Dotel.metrics.exporter=otlp", \
+    "-Dotel.logs.exporter=otlp", \
     "-jar", "app.jar"]

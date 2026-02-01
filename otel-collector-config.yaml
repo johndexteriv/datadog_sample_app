@@ -1,0 +1,64 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: otel-collector-config
+  namespace: default
+data:
+  otel-collector-config.yaml: |
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+          http:
+            endpoint: 0.0.0.0:4318
+      filelog:
+        include:
+          - /var/log/pods/*/*/*.log
+        operators:
+          - type: json_parser
+            id: parser-json
+            output: extract_metadata_from_filepath
+          - type: regex_parser
+            id: extract_metadata_from_filepath
+            regex: ^(?P<pod_name>[^/]+)/(?P<namespace>[^/]+)/(?P<container_name>[^/]+)/
+            parse_from: attributes["log.file.path"]
+      hostmetrics:
+        collection_interval: 30s
+        scrapers:
+          cpu:
+          disk:
+          load:
+          memory:
+          network:
+
+    processors:
+      batch:
+      resource:
+        attributes:
+          - key: deployment.environment
+            value: ${ENV}
+            action: upsert
+
+    exporters:
+      otlp/groundcover:
+        endpoint: https://experiments.platform-dev.grcv.io
+        tls:
+          insecure: false
+        headers:
+          apikey: ${GROUNDCOVER_API_KEY}
+
+    service:
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [batch]
+          exporters: [otlp/groundcover]
+        logs:
+          receivers: [filelog]
+          processors: [batch, resource]
+          exporters: [otlp/groundcover]
+        metrics:
+          receivers: [hostmetrics]
+          processors: [batch, resource]
+          exporters: [otlp/groundcover]

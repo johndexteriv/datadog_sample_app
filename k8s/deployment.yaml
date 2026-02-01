@@ -20,56 +20,33 @@ spec:
         ad.datadoghq.com/datadog-sample-app.logs: '[{"source":"java","service":"datadog-sample-app"}]'
         ad.datadoghq.com/datadog-sample-app.check_names: '["java"]'
         ad.datadoghq.com/datadog-sample-app.init_configs: '[{}]'
-        ad.datadoghq.com/datadog-sample-app.instances: '[{"logs": [{"type": "file", "path": "/var/log/app.log", "source": "java", "service": "datadog-sample-app"}]}]'
+        ad.datadoghq.com/datadog-sample-app.instances: '[{"logs": [{"type": "file",
+          "path": "/var/log/app.log", "source": "java", "service": "datadog-sample-app"}]}]'
     spec:
       containers:
       - name: datadog-sample-app
-        # On EKS use ECR image: run "make push-ecr" to build/push and set this to <account>.dkr.ecr.<region>.amazonaws.com/datadog-sample-app:latest
         image: datadog-sample-app:latest
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 8080
           name: http
         env:
-        - name: DD_AGENT_HOST
-          valueFrom:
-            fieldRef:
-              fieldPath: status.hostIP
-        - name: DD_TRACE_AGENT_PORT
-          value: "8126"
-        - name: DD_ENTITY_ID
-          valueFrom:
-            fieldRef:
-              fieldPath: metadata.uid
-        - name: DD_ENV
-          value: "production"
-        - name: DD_VERSION
-          value: "1.0.0"
-        - name: DD_SERVICE
+        # OpenTelemetry: send OTLP to in-cluster collector (→ Groundcover)
+        - name: OTEL_EXPORTER_OTLP_ENDPOINT
+          value: "http://otel-collector.default.svc.cluster.local:4317"
+        - name: OTEL_SERVICE_NAME
           value: "datadog-sample-app"
-        - name: DD_LOGS_INJECTION
-          value: "true"
-        - name: DD_TRACE_ENABLED
-          value: "true"
-        - name: DD_PROFILING_ENABLED
-          value: "true"
-        - name: DD_RUNTIME_METRICS_ENABLED
-          value: "true"
-        - name: DD_TRACE_ANALYTICS_ENABLED
-          value: "true"
-        - name: DD_TRACE_SAMPLE_RATE
-          value: "1.0"
-        - name: DD_APM_ENABLED
-          value: "true"
-        - name: DD_APM_NON_LOCAL_TRAFFIC
-          value: "true"
+        - name: OTEL_RESOURCE_ATTRIBUTES
+          value: "deployment.environment=production,service.version=1.0.0"
+        - name: OTEL_TRACES_SAMPLER
+          value: "always_on"
         resources:
           requests:
-            memory: "256Mi"
-            cpu: "200m"
+            memory: 256Mi
+            cpu: 200m
           limits:
-            memory: "512Mi"
-            cpu: "500m"
+            memory: 512Mi
+            cpu: 500m
         livenessProbe:
           httpGet:
             path: /api/health/live

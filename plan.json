@@ -1,0 +1,266 @@
+{
+  "version": "1.0",
+  "target": "groundcover",
+  "findings": [
+    {
+      "type": "datadog_env_var",
+      "confidence": "high",
+      "location": "k8s/deployment.yaml",
+      "description": "Datadog environment variable: DD_AGENT_HOST",
+      "metadata": {
+        "env_var": "DD_AGENT_HOST",
+        "container": "datadog-sample-app"
+      }
+    },
+    {
+      "type": "datadog_env_var",
+      "confidence": "high",
+      "location": "k8s/deployment.yaml",
+      "description": "Datadog environment variable: DD_TRACE_AGENT_PORT",
+      "metadata": {
+        "env_var": "DD_TRACE_AGENT_PORT",
+        "container": "datadog-sample-app"
+      }
+    },
+    {
+      "type": "datadog_env_var",
+      "confidence": "high",
+      "location": "k8s/deployment.yaml",
+      "description": "Datadog environment variable: DD_ENTITY_ID",
+      "metadata": {
+        "env_var": "DD_ENTITY_ID",
+        "container": "datadog-sample-app"
+      }
+    },
+    {
+      "type": "datadog_env_var",
+      "confidence": "high",
+      "location": "k8s/deployment.yaml",
+      "description": "Datadog environment variable: DD_ENV",
+      "metadata": {
+        "env_var": "DD_ENV",
+        "container": "datadog-sample-app"
+      }
+    },
+    {
+      "type": "datadog_env_var",
+      "confidence": "high",
+      "location": "k8s/deployment.yaml",
+      "description": "Datadog environment variable: DD_VERSION",
+      "metadata": {
+        "env_var": "DD_VERSION",
+        "container": "datadog-sample-app"
+      }
+    },
+    {
+      "type": "datadog_env_var",
+      "confidence": "high",
+      "location": "k8s/deployment.yaml",
+      "description": "Datadog environment variable: DD_SERVICE",
+      "metadata": {
+        "env_var": "DD_SERVICE",
+        "container": "datadog-sample-app"
+      }
+    },
+    {
+      "type": "datadog_env_var",
+      "confidence": "high",
+      "location": "k8s/deployment.yaml",
+      "description": "Datadog environment variable: DD_LOGS_INJECTION",
+      "metadata": {
+        "env_var": "DD_LOGS_INJECTION",
+        "container": "datadog-sample-app"
+      }
+    },
+    {
+      "type": "datadog_env_var",
+      "confidence": "high",
+      "location": "k8s/deployment.yaml",
+      "description": "Datadog environment variable: DD_TRACE_ENABLED",
+      "metadata": {
+        "env_var": "DD_TRACE_ENABLED",
+        "container": "datadog-sample-app"
+      }
+    },
+    {
+      "type": "datadog_env_var",
+      "confidence": "high",
+      "location": "k8s/deployment.yaml",
+      "description": "Datadog environment variable: DD_PROFILING_ENABLED",
+      "metadata": {
+        "env_var": "DD_PROFILING_ENABLED",
+        "container": "datadog-sample-app"
+      }
+    },
+    {
+      "type": "datadog_env_var",
+      "confidence": "high",
+      "location": "k8s/deployment.yaml",
+      "description": "Datadog environment variable: DD_RUNTIME_METRICS_ENABLED",
+      "metadata": {
+        "env_var": "DD_RUNTIME_METRICS_ENABLED",
+        "container": "datadog-sample-app"
+      }
+    },
+    {
+      "type": "datadog_env_var",
+      "confidence": "high",
+      "location": "k8s/deployment.yaml",
+      "description": "Datadog environment variable: DD_TRACE_ANALYTICS_ENABLED",
+      "metadata": {
+        "env_var": "DD_TRACE_ANALYTICS_ENABLED",
+        "container": "datadog-sample-app"
+      }
+    },
+    {
+      "type": "datadog_env_var",
+      "confidence": "high",
+      "location": "k8s/deployment.yaml",
+      "description": "Datadog environment variable: DD_TRACE_SAMPLE_RATE",
+      "metadata": {
+        "env_var": "DD_TRACE_SAMPLE_RATE",
+        "container": "datadog-sample-app"
+      }
+    },
+    {
+      "type": "datadog_env_var",
+      "confidence": "high",
+      "location": "k8s/deployment.yaml",
+      "description": "Datadog environment variable: DD_APM_ENABLED",
+      "metadata": {
+        "env_var": "DD_APM_ENABLED",
+        "container": "datadog-sample-app"
+      }
+    },
+    {
+      "type": "datadog_env_var",
+      "confidence": "high",
+      "location": "k8s/deployment.yaml",
+      "description": "Datadog environment variable: DD_APM_NON_LOCAL_TRAFFIC",
+      "metadata": {
+        "env_var": "DD_APM_NON_LOCAL_TRAFFIC",
+        "container": "datadog-sample-app"
+      }
+    },
+    {
+      "type": "datadog_sdk",
+      "confidence": "high",
+      "location": "pom.xml",
+      "description": "Datadog Java tracer dependency found in pom.xml",
+      "metadata": {
+        "build_tool": "maven"
+      }
+    },
+    {
+      "type": "datadog_sdk",
+      "confidence": "high",
+      "location": "Dockerfile",
+      "description": "Datadog Java agent/config in Dockerfile: Dockerfile",
+      "metadata": {
+        "type": "dockerfile"
+      }
+    }
+  ],
+  "actions": [
+    {
+      "type": "infra",
+      "plugin": "kubernetes",
+      "description": "Remove Datadog agent and add OpenTelemetry Collector",
+      "patches": [
+        {
+          "file_path": "k8s/deployment.yaml",
+          "operation": "modify",
+          "old_content": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: datadog-sample-app\n  namespace: datadog-sample-app\n  labels:\n    app: datadog-sample-app\n    version: v1\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: datadog-sample-app\n  template:\n    metadata:\n      labels:\n        app: datadog-sample-app\n        version: v1\n      annotations:\n        ad.datadoghq.com/datadog-sample-app.logs: '[{\"source\":\"java\",\"service\":\"datadog-sample-app\"}]'\n        ad.datadoghq.com/datadog-sample-app.check_names: '[\"java\"]'\n        ad.datadoghq.com/datadog-sample-app.init_configs: '[{}]'\n        ad.datadoghq.com/datadog-sample-app.instances: '[{\"logs\": [{\"type\": \"file\", \"path\": \"/var/log/app.log\", \"source\": \"java\", \"service\": \"datadog-sample-app\"}]}]'\n    spec:\n      containers:\n      - name: datadog-sample-app\n        # On EKS use ECR image: run \"make push-ecr\" to build/push and set this to <account>.dkr.ecr.<region>.amazonaws.com/datadog-sample-app:latest\n        image: datadog-sample-app:latest\n        imagePullPolicy: IfNotPresent\n        ports:\n        - containerPort: 8080\n          name: http\n        env:\n        - name: DD_AGENT_HOST\n          valueFrom:\n            fieldRef:\n              fieldPath: status.hostIP\n        - name: DD_TRACE_AGENT_PORT\n          value: \"8126\"\n        - name: DD_ENTITY_ID\n          valueFrom:\n            fieldRef:\n              fieldPath: metadata.uid\n        - name: DD_ENV\n          value: \"production\"\n        - name: DD_VERSION\n          value: \"1.0.0\"\n        - name: DD_SERVICE\n          value: \"datadog-sample-app\"\n        - name: DD_LOGS_INJECTION\n          value: \"true\"\n        - name: DD_TRACE_ENABLED\n          value: \"true\"\n        - name: DD_PROFILING_ENABLED\n          value: \"true\"\n        - name: DD_RUNTIME_METRICS_ENABLED\n          value: \"true\"\n        - name: DD_TRACE_ANALYTICS_ENABLED\n          value: \"true\"\n        - name: DD_TRACE_SAMPLE_RATE\n          value: \"1.0\"\n        - name: DD_APM_ENABLED\n          value: \"true\"\n        - name: DD_APM_NON_LOCAL_TRAFFIC\n          value: \"true\"\n        resources:\n          requests:\n            memory: \"256Mi\"\n            cpu: \"200m\"\n          limits:\n            memory: \"512Mi\"\n            cpu: \"500m\"\n        livenessProbe:\n          httpGet:\n            path: /api/health/live\n            port: 8080\n          initialDelaySeconds: 30\n          periodSeconds: 10\n        readinessProbe:\n          httpGet:\n            path: /api/health/ready\n            port: 8080\n          initialDelaySeconds: 10\n          periodSeconds: 5\n",
+          "new_content": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: datadog-sample-app\n  namespace: datadog-sample-app\n  labels:\n    app: datadog-sample-app\n    version: v1\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: datadog-sample-app\n  template:\n    metadata:\n      labels:\n        app: datadog-sample-app\n        version: v1\n      annotations:\n        ad.datadoghq.com/datadog-sample-app.logs: '[{\"source\":\"java\",\"service\":\"datadog-sample-app\"}]'\n        ad.datadoghq.com/datadog-sample-app.check_names: '[\"java\"]'\n        ad.datadoghq.com/datadog-sample-app.init_configs: '[{}]'\n        ad.datadoghq.com/datadog-sample-app.instances: '[{\"logs\": [{\"type\": \"file\",\n          \"path\": \"/var/log/app.log\", \"source\": \"java\", \"service\": \"datadog-sample-app\"}]}]'\n    spec:\n      containers:\n      - name: datadog-sample-app\n        image: datadog-sample-app:latest\n        imagePullPolicy: IfNotPresent\n        ports:\n        - containerPort: 8080\n          name: http\n        env: []\n        resources:\n          requests:\n            memory: 256Mi\n            cpu: 200m\n          limits:\n            memory: 512Mi\n            cpu: 500m\n        livenessProbe:\n          httpGet:\n            path: /api/health/live\n            port: 8080\n          initialDelaySeconds: 30\n          periodSeconds: 10\n        readinessProbe:\n          httpGet:\n            path: /api/health/ready\n            port: 8080\n          initialDelaySeconds: 10\n          periodSeconds: 5\n",
+          "description": "Remove Datadog agent/config from deployment.yaml",
+          "metadata": {}
+        },
+        {
+          "file_path": "otel-collector-daemonset.yaml",
+          "operation": "create",
+          "old_content": null,
+          "new_content": "apiVersion: apps/v1\nkind: DaemonSet\nmetadata:\n  name: otel-collector\n  namespace: default\nspec:\n  selector:\n    matchLabels:\n      app: otel-collector\n  template:\n    metadata:\n      labels:\n        app: otel-collector\n    spec:\n      containers:\n      - name: otel-collector\n        image: otel/opentelemetry-collector:latest\n        args: [\"--config=/etc/otel-collector-config.yaml\"]\n        volumeMounts:\n        - name: otel-collector-config\n          mountPath: /etc/otel-collector-config.yaml\n          subPath: otel-collector-config.yaml\n        - name: varlog\n          mountPath: /var/log\n          readOnly: true\n        env:\n        - name: OTEL_EXPORTER_OTLP_ENDPOINT\n          value: \"https://api.groundcover.com\"\n        resources:\n          requests:\n            cpu: 100m\n            memory: 128Mi\n          limits:\n            cpu: 500m\n            memory: 512Mi\n      volumes:\n      - name: otel-collector-config\n        configMap:\n          name: otel-collector-config\n      - name: varlog\n        hostPath:\n          path: /var/log\n",
+          "description": "Create OpenTelemetry Collector DaemonSet",
+          "metadata": {
+            "resource_type": "DaemonSet"
+          }
+        },
+        {
+          "file_path": "otel-collector-config.yaml",
+          "operation": "create",
+          "old_content": null,
+          "new_content": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: otel-collector-config\n  namespace: default\ndata:\n  otel-collector-config.yaml: |\n    receivers:\n      otlp:\n        protocols:\n          grpc:\n            endpoint: 0.0.0.0:4317\n          http:\n            endpoint: 0.0.0.0:4318\n      filelog:\n        include:\n          - /var/log/pods/*/*/*.log\n        operators:\n          - type: json_parser\n            id: parser-json\n            output: extract_metadata_from_filepath\n          - type: regex_parser\n            id: extract_metadata_from_filepath\n            regex: ^(?P<pod_name>[^/]+)/(?P<namespace>[^/]+)/(?P<container_name>[^/]+)/\n            parse_from: attributes[\"log.file.path\"]\n      hostmetrics:\n        collection_interval: 30s\n        scrapers:\n          cpu:\n          disk:\n          load:\n          memory:\n          network:\n\n    processors:\n      batch:\n      resource:\n        attributes:\n          - key: deployment.environment\n            value: ${ENV}\n            action: upsert\n\n    exporters:\n      otlp/groundcover:\n        endpoint: https://api.groundcover.com\n        headers:\n          api-key: ${GROUNDCOVER_API_KEY}\n        tls:\n          insecure: false\n\n    service:\n      pipelines:\n        traces:\n          receivers: [otlp]\n          processors: [batch]\n          exporters: [otlp/groundcover]\n        logs:\n          receivers: [filelog]\n          processors: [batch, resource]\n          exporters: [otlp/groundcover]\n        metrics:\n          receivers: [hostmetrics]\n          processors: [batch, resource]\n          exporters: [otlp/groundcover]\n",
+          "description": "Create OpenTelemetry Collector ConfigMap",
+          "metadata": {
+            "resource_type": "ConfigMap"
+          }
+        }
+      ],
+      "requires_review": true,
+      "metadata": {
+        "mode": "all"
+      }
+    },
+    {
+      "type": "language",
+      "plugin": "java",
+      "description": "Remove Datadog Java SDK and add OpenTelemetry instrumentation",
+      "patches": [
+        {
+          "file_path": "pom.xml",
+          "operation": "modify",
+          "old_content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<project xmlns=\"http://maven.apache.org/POM/4.0.0\"\n         xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\n         xsi:schemaLocation=\"http://maven.apache.org/POM/4.0.0 \n         http://maven.apache.org/xsd/maven-4.0.0.xsd\">\n    <modelVersion>4.0.0</modelVersion>\n\n    <parent>\n        <groupId>org.springframework.boot</groupId>\n        <artifactId>spring-boot-starter-parent</artifactId>\n        <version>3.2.0</version>\n        <relativePath/>\n    </parent>\n\n    <groupId>com.datadog</groupId>\n    <artifactId>sample-app</artifactId>\n    <version>1.0.0</version>\n    <name>Datadog Sample Application</name>\n    <description>Sample Java application instrumented with Datadog</description>\n\n    <properties>\n        <java.version>17</java.version>\n        <dd-trace.version>1.20.0</dd-trace.version>\n    </properties>\n\n    <dependencies>\n        <!-- Spring Boot Web -->\n        <dependency>\n            <groupId>org.springframework.boot</groupId>\n            <artifactId>spring-boot-starter-web</artifactId>\n        </dependency>\n\n        <!-- Spring Boot Actuator for metrics -->\n        <dependency>\n            <groupId>org.springframework.boot</groupId>\n            <artifactId>spring-boot-starter-actuator</artifactId>\n        </dependency>\n\n        <!-- Micrometer for metrics -->\n        <dependency>\n            <groupId>io.micrometer</groupId>\n            <artifactId>micrometer-core</artifactId>\n        </dependency>\n\n        <!-- Micrometer Prometheus -->\n        <dependency>\n            <groupId>io.micrometer</groupId>\n            <artifactId>micrometer-registry-prometheus</artifactId>\n        </dependency>\n\n        <!-- Datadog APM Tracer -->\n        <dependency>\n            <groupId>com.datadoghq</groupId>\n            <artifactId>dd-trace-api</artifactId>\n            <version>${dd-trace.version}</version>\n        </dependency>\n\n        <!-- Datadog Java Tracer -->\n        <dependency>\n            <groupId>com.datadoghq</groupId>\n            <artifactId>dd-java-agent</artifactId>\n            <version>${dd-trace.version}</version>\n        </dependency>\n\n        <!-- Logging -->\n        <dependency>\n            <groupId>org.springframework.boot</groupId>\n            <artifactId>spring-boot-starter-logging</artifactId>\n        </dependency>\n\n        <!-- SLF4J MDC for trace correlation -->\n        <dependency>\n            <groupId>org.slf4j</groupId>\n            <artifactId>slf4j-api</artifactId>\n        </dependency>\n    </dependencies>\n\n    <build>\n        <plugins>\n            <plugin>\n                <groupId>org.springframework.boot</groupId>\n                <artifactId>spring-boot-maven-plugin</artifactId>\n                <configuration>\n                    <excludes>\n                        <exclude>\n                            <groupId>com.datadoghq</groupId>\n                            <artifactId>dd-java-agent</artifactId>\n                        </exclude>\n                    </excludes>\n                </configuration>\n            </plugin>\n        </plugins>\n    </build>\n</project>\n",
+          "new_content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<project xmlns=\"http://maven.apache.org/POM/4.0.0\"\n         xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\n         xsi:schemaLocation=\"http://maven.apache.org/POM/4.0.0 \n         http://maven.apache.org/xsd/maven-4.0.0.xsd\">\n    <modelVersion>4.0.0</modelVersion>\n\n    <parent>\n        <groupId>org.springframework.boot</groupId>\n        <artifactId>spring-boot-starter-parent</artifactId>\n        <version>3.2.0</version>\n        <relativePath/>\n    </parent>\n\n    <groupId>com.datadog</groupId>\n    <artifactId>sample-app</artifactId>\n    <version>1.0.0</version>\n    <name>Datadog Sample Application</name>\n    <description>Sample Java application instrumented with Datadog</description>\n\n    <properties>\n        <java.version>17</java.version>\n        <dd-trace.version>1.20.0</dd-trace.version>\n    </properties>\n\n    <dependencies>\n        <!-- Spring Boot Web -->\n        \n\n        <!-- Logging -->\n        <dependency>\n            <groupId>org.springframework.boot</groupId>\n            <artifactId>spring-boot-starter-logging</artifactId>\n        </dependency>\n\n        <!-- SLF4J MDC for trace correlation -->\n        <dependency>\n            <groupId>org.slf4j</groupId>\n            <artifactId>slf4j-api</artifactId>\n        </dependency>\n    </dependencies>\n\n    <build>\n        <plugins>\n            <plugin>\n                <groupId>org.springframework.boot</groupId>\n                <artifactId>spring-boot-maven-plugin</artifactId>\n                <configuration>\n                    <excludes>\n                        <exclude>\n                            <groupId>com.datadoghq</groupId>\n                            <artifactId>dd-java-agent</artifactId>\n                        </exclude>\n                    </excludes>\n                </configuration>\n            </plugin>\n        </plugins>\n    </build>\n</project>\n",
+          "description": "Remove Datadog Java SDK from pom.xml",
+          "metadata": {}
+        },
+        {
+          "file_path": "pom.xml",
+          "operation": "modify",
+          "old_content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<project xmlns=\"http://maven.apache.org/POM/4.0.0\"\n         xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\n         xsi:schemaLocation=\"http://maven.apache.org/POM/4.0.0 \n         http://maven.apache.org/xsd/maven-4.0.0.xsd\">\n    <modelVersion>4.0.0</modelVersion>\n\n    <parent>\n        <groupId>org.springframework.boot</groupId>\n        <artifactId>spring-boot-starter-parent</artifactId>\n        <version>3.2.0</version>\n        <relativePath/>\n    </parent>\n\n    <groupId>com.datadog</groupId>\n    <artifactId>sample-app</artifactId>\n    <version>1.0.0</version>\n    <name>Datadog Sample Application</name>\n    <description>Sample Java application instrumented with Datadog</description>\n\n    <properties>\n        <java.version>17</java.version>\n        <dd-trace.version>1.20.0</dd-trace.version>\n    </properties>\n\n    <dependencies>\n        <!-- Spring Boot Web -->\n        <dependency>\n            <groupId>org.springframework.boot</groupId>\n            <artifactId>spring-boot-starter-web</artifactId>\n        </dependency>\n\n        <!-- Spring Boot Actuator for metrics -->\n        <dependency>\n            <groupId>org.springframework.boot</groupId>\n            <artifactId>spring-boot-starter-actuator</artifactId>\n        </dependency>\n\n        <!-- Micrometer for metrics -->\n        <dependency>\n            <groupId>io.micrometer</groupId>\n            <artifactId>micrometer-core</artifactId>\n        </dependency>\n\n        <!-- Micrometer Prometheus -->\n        <dependency>\n            <groupId>io.micrometer</groupId>\n            <artifactId>micrometer-registry-prometheus</artifactId>\n        </dependency>\n\n        <!-- Datadog APM Tracer -->\n        <dependency>\n            <groupId>com.datadoghq</groupId>\n            <artifactId>dd-trace-api</artifactId>\n            <version>${dd-trace.version}</version>\n        </dependency>\n\n        <!-- Datadog Java Tracer -->\n        <dependency>\n            <groupId>com.datadoghq</groupId>\n            <artifactId>dd-java-agent</artifactId>\n            <version>${dd-trace.version}</version>\n        </dependency>\n\n        <!-- Logging -->\n        <dependency>\n            <groupId>org.springframework.boot</groupId>\n            <artifactId>spring-boot-starter-logging</artifactId>\n        </dependency>\n\n        <!-- SLF4J MDC for trace correlation -->\n        <dependency>\n            <groupId>org.slf4j</groupId>\n            <artifactId>slf4j-api</artifactId>\n        </dependency>\n    </dependencies>\n\n    <build>\n        <plugins>\n            <plugin>\n                <groupId>org.springframework.boot</groupId>\n                <artifactId>spring-boot-maven-plugin</artifactId>\n                <configuration>\n                    <excludes>\n                        <exclude>\n                            <groupId>com.datadoghq</groupId>\n                            <artifactId>dd-java-agent</artifactId>\n                        </exclude>\n                    </excludes>\n                </configuration>\n            </plugin>\n        </plugins>\n    </build>\n</project>\n",
+          "new_content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<project xmlns=\"http://maven.apache.org/POM/4.0.0\"\n         xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\n         xsi:schemaLocation=\"http://maven.apache.org/POM/4.0.0 \n         http://maven.apache.org/xsd/maven-4.0.0.xsd\">\n    <modelVersion>4.0.0</modelVersion>\n\n    <parent>\n        <groupId>org.springframework.boot</groupId>\n        <artifactId>spring-boot-starter-parent</artifactId>\n        <version>3.2.0</version>\n        <relativePath/>\n    </parent>\n\n    <groupId>com.datadog</groupId>\n    <artifactId>sample-app</artifactId>\n    <version>1.0.0</version>\n    <name>Datadog Sample Application</name>\n    <description>Sample Java application instrumented with Datadog</description>\n\n    <properties>\n        <java.version>17</java.version>\n        <dd-trace.version>1.20.0</dd-trace.version>\n    </properties>\n\n    <dependencies>\n        <!-- Spring Boot Web -->\n        <dependency>\n            <groupId>org.springframework.boot</groupId>\n            <artifactId>spring-boot-starter-web</artifactId>\n        </dependency>\n\n        <!-- Spring Boot Actuator for metrics -->\n        <dependency>\n            <groupId>org.springframework.boot</groupId>\n            <artifactId>spring-boot-starter-actuator</artifactId>\n        </dependency>\n\n        <!-- Micrometer for metrics -->\n        <dependency>\n            <groupId>io.micrometer</groupId>\n            <artifactId>micrometer-core</artifactId>\n        </dependency>\n\n        <!-- Micrometer Prometheus -->\n        <dependency>\n            <groupId>io.micrometer</groupId>\n            <artifactId>micrometer-registry-prometheus</artifactId>\n        </dependency>\n\n        <!-- Datadog APM Tracer -->\n        <dependency>\n            <groupId>com.datadoghq</groupId>\n            <artifactId>dd-trace-api</artifactId>\n            <version>${dd-trace.version}</version>\n        </dependency>\n\n        <!-- Datadog Java Tracer -->\n        <dependency>\n            <groupId>com.datadoghq</groupId>\n            <artifactId>dd-java-agent</artifactId>\n            <version>${dd-trace.version}</version>\n        </dependency>\n\n        <!-- Logging -->\n        <dependency>\n            <groupId>org.springframework.boot</groupId>\n            <artifactId>spring-boot-starter-logging</artifactId>\n        </dependency>\n\n        <!-- SLF4J MDC for trace correlation -->\n        <dependency>\n            <groupId>org.slf4j</groupId>\n            <artifactId>slf4j-api</artifactId>\n        </dependency>\n    \n        <dependency>\n            <groupId>io.opentelemetry</groupId>\n            <artifactId>opentelemetry-api</artifactId>\n            <version>1.32.0</version>\n        </dependency>\n        <dependency>\n            <groupId>io.opentelemetry</groupId>\n            <artifactId>opentelemetry-sdk</artifactId>\n            <version>1.32.0</version>\n        </dependency>\n        <dependency>\n            <groupId>io.opentelemetry.instrumentation</groupId>\n            <artifactId>opentelemetry-javaagent</artifactId>\n            <version>2.0.0</version>\n        </dependency>\n    </dependencies>\n\n    <build>\n        <plugins>\n            <plugin>\n                <groupId>org.springframework.boot</groupId>\n                <artifactId>spring-boot-maven-plugin</artifactId>\n                <configuration>\n                    <excludes>\n                        <exclude>\n                            <groupId>com.datadoghq</groupId>\n                            <artifactId>dd-java-agent</artifactId>\n                        </exclude>\n                    </excludes>\n                </configuration>\n            </plugin>\n        </plugins>\n    </build>\n</project>\n",
+          "description": "Add OpenTelemetry Java instrumentation to pom.xml",
+          "metadata": {}
+        }
+      ],
+      "requires_review": true,
+      "metadata": {
+        "mode": "all"
+      }
+    }
+  ],
+  "dual_ship": false,
+  "verification_policy": {
+    "trace_delta_pct": 5.0,
+    "p95_delta": 10.0,
+    "error_rate_delta": 2.0
+  },
+  "metadata": {
+    "mode": "all",
+    "pr": false
+  },
+  "backup": {
+    "k8s/deployment.yaml": {
+      "original_content": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: datadog-sample-app\n  namespace: datadog-sample-app\n  labels:\n    app: datadog-sample-app\n    version: v1\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: datadog-sample-app\n  template:\n    metadata:\n      labels:\n        app: datadog-sample-app\n        version: v1\n      annotations:\n        ad.datadoghq.com/datadog-sample-app.logs: '[{\"source\":\"java\",\"service\":\"datadog-sample-app\"}]'\n        ad.datadoghq.com/datadog-sample-app.check_names: '[\"java\"]'\n        ad.datadoghq.com/datadog-sample-app.init_configs: '[{}]'\n        ad.datadoghq.com/datadog-sample-app.instances: '[{\"logs\": [{\"type\": \"file\", \"path\": \"/var/log/app.log\", \"source\": \"java\", \"service\": \"datadog-sample-app\"}]}]'\n    spec:\n      containers:\n      - name: datadog-sample-app\n        # On EKS use ECR image: run \"make push-ecr\" to build/push and set this to <account>.dkr.ecr.<region>.amazonaws.com/datadog-sample-app:latest\n        image: datadog-sample-app:latest\n        imagePullPolicy: IfNotPresent\n        ports:\n        - containerPort: 8080\n          name: http\n        env:\n        - name: DD_AGENT_HOST\n          valueFrom:\n            fieldRef:\n              fieldPath: status.hostIP\n        - name: DD_TRACE_AGENT_PORT\n          value: \"8126\"\n        - name: DD_ENTITY_ID\n          valueFrom:\n            fieldRef:\n              fieldPath: metadata.uid\n        - name: DD_ENV\n          value: \"production\"\n        - name: DD_VERSION\n          value: \"1.0.0\"\n        - name: DD_SERVICE\n          value: \"datadog-sample-app\"\n        - name: DD_LOGS_INJECTION\n          value: \"true\"\n        - name: DD_TRACE_ENABLED\n          value: \"true\"\n        - name: DD_PROFILING_ENABLED\n          value: \"true\"\n        - name: DD_RUNTIME_METRICS_ENABLED\n          value: \"true\"\n        - name: DD_TRACE_ANALYTICS_ENABLED\n          value: \"true\"\n        - name: DD_TRACE_SAMPLE_RATE\n          value: \"1.0\"\n        - name: DD_APM_ENABLED\n          value: \"true\"\n        - name: DD_APM_NON_LOCAL_TRAFFIC\n          value: \"true\"\n        resources:\n          requests:\n            memory: \"256Mi\"\n            cpu: \"200m\"\n          limits:\n            memory: \"512Mi\"\n            cpu: \"500m\"\n        livenessProbe:\n          httpGet:\n            path: /api/health/live\n            port: 8080\n          initialDelaySeconds: 30\n          periodSeconds: 10\n        readinessProbe:\n          httpGet:\n            path: /api/health/ready\n            port: 8080\n          initialDelaySeconds: 10\n          periodSeconds: 5\n",
+      "existed": true
+    },
+    "otel-collector-daemonset.yaml": {
+      "existed": false,
+      "original_content": null
+    },
+    "otel-collector-config.yaml": {
+      "existed": false,
+      "original_content": null
+    },
+    "pom.xml": {
+      "original_content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<project xmlns=\"http://maven.apache.org/POM/4.0.0\"\n         xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\n         xsi:schemaLocation=\"http://maven.apache.org/POM/4.0.0 \n         http://maven.apache.org/xsd/maven-4.0.0.xsd\">\n    <modelVersion>4.0.0</modelVersion>\n\n    <parent>\n        <groupId>org.springframework.boot</groupId>\n        <artifactId>spring-boot-starter-parent</artifactId>\n        <version>3.2.0</version>\n        <relativePath/>\n    </parent>\n\n    <groupId>com.datadog</groupId>\n    <artifactId>sample-app</artifactId>\n    <version>1.0.0</version>\n    <name>Datadog Sample Application</name>\n    <description>Sample Java application instrumented with Datadog</description>\n\n    <properties>\n        <java.version>17</java.version>\n        <dd-trace.version>1.20.0</dd-trace.version>\n    </properties>\n\n    <dependencies>\n        <!-- Spring Boot Web -->\n        \n\n        <!-- Logging -->\n        <dependency>\n            <groupId>org.springframework.boot</groupId>\n            <artifactId>spring-boot-starter-logging</artifactId>\n        </dependency>\n\n        <!-- SLF4J MDC for trace correlation -->\n        <dependency>\n            <groupId>org.slf4j</groupId>\n            <artifactId>slf4j-api</artifactId>\n        </dependency>\n    </dependencies>\n\n    <build>\n        <plugins>\n            <plugin>\n                <groupId>org.springframework.boot</groupId>\n                <artifactId>spring-boot-maven-plugin</artifactId>\n                <configuration>\n                    <excludes>\n                        <exclude>\n                            <groupId>com.datadoghq</groupId>\n                            <artifactId>dd-java-agent</artifactId>\n                        </exclude>\n                    </excludes>\n                </configuration>\n            </plugin>\n        </plugins>\n    </build>\n</project>\n",
+      "existed": true
+    },
+    "timestamp": "2026-01-31T18:55:09.346082",
+    "applied_patches": 5,
+    "created_files": [
+      "otel-collector-daemonset.yaml",
+      "otel-collector-config.yaml"
+    ]
+  }
+}
