@@ -12,9 +12,9 @@ run: build
 run-datadog: build
 	DD_AGENT_HOST=localhost DD_ENV=local DD_VERSION=1.0.0 ./bin/server
 
-# Build Docker image
+# Build Docker image (build binary on host for linux/amd64, then copy into image)
 docker-build:
-	docker build -t datadog-sample-app:latest .
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o server . && docker build -t datadog-sample-app:latest . && rm -f server
 
 # Run Docker container
 docker-run:

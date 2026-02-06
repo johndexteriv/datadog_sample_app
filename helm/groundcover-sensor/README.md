@@ -4,14 +4,27 @@ Store Groundcover sensor Helm values and overrides here.
 
 ## Usage
 
-Add the Groundcover Helm repo (see [Groundcover docs](https://docs.groundcover.com/)) and install the sensor, e.g.:
+Per [Groundcover: Connect Kubernetes clusters](https://docs.groundcover.com/getting-started/installation-and-updating/connect-kubernetes-cluster):
 
+**1. Add/update the Helm repo (use `helm.groundcover.com`, not charts.groundcover.com):**
 ```bash
-# Add repo and install (example; use official Groundcover install instructions)
-helm repo add groundcover https://charts.groundcover.com
-helm install groundcover-sensor groundcover/groundcover-sensor -n groundcover --create-namespace -f values.yaml
+helm repo add groundcover https://helm.groundcover.com --force-update
+helm repo update groundcover
 ```
 
-Place custom `values.yaml` (or `values-*.yaml`) in this directory.
+**2. Install or upgrade Groundcover (chart name is `groundcover/groundcover`, not groundcover-sensor):**
+```bash
+helm upgrade groundcover groundcover/groundcover -i \
+  --create-namespace -n groundcover \
+  -f helm/groundcover-sensor/values.yaml
+```
 
-**Secrets:** Put real tokens in `values.local.yaml` (gitignored) and install with `-f values.yaml -f values.local.yaml` so credentials are not committed.
+From repo root. Add `-f helm/groundcover-sensor/values.local.yaml` if you keep secrets there (gitignored).
+
+**Values:** Put your sensor ingestion key and BYOC endpoint in `values.yaml` or `values.local.yaml`. Get them from [Groundcover → Settings → Ingestion keys](https://app.groundcover.com/settings?selectedTab=ingestion-keys).
+
+**Uninstall:**
+```bash
+helm uninstall groundcover -n groundcover
+kubectl delete ns groundcover
+```

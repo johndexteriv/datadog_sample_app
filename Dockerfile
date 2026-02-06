@@ -1,18 +1,10 @@
-# Build stage
-FROM golang:1.21-alpine AS build
-WORKDIR /app
-RUN apk add --no-cache git ca-certificates tzdata
-
-COPY go.mod ./
-COPY . .
-# Generate go.sum if missing, then build
-RUN go mod download && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o server .
-
-# Runtime stage
+# Expects a pre-built binary at ./server (build with: GOOS=linux GOARCH=amd64 go build -o server .)
+# This avoids running the Go toolchain inside Docker, which can SIGSEGV when building
+# for linux/amd64 on Apple Silicon (QEMU emulation).
 FROM alpine:3.19
 WORKDIR /app
 RUN apk add --no-cache ca-certificates tzdata
-COPY --from=build /app/server .
+COPY server .
 
 EXPOSE 8080
 
