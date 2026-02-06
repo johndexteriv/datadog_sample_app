@@ -2,21 +2,15 @@
 
 # Build the application
 build:
-	mvn clean package
+	go build -o bin/server .
 
 # Run locally
-run:
-	java -jar target/sample-app-1.0.0.jar
+run: build
+	./bin/server
 
-# Run with Datadog agent (requires DD_AGENT_HOST env var)
-run-datadog:
-	java -javaagent:dd-java-agent.jar \
-		-Ddd.service=datadog-sample-app \
-		-Ddd.env=local \
-		-Ddd.version=1.0.0 \
-		-Ddd.trace.enabled=true \
-		-Ddd.logs.injection=true \
-		-jar target/sample-app-1.0.0.jar
+# Run with Datadog agent (set DD_AGENT_HOST to your agent host)
+run-datadog: build
+	DD_AGENT_HOST=localhost DD_ENV=local DD_VERSION=1.0.0 ./bin/server
 
 # Build Docker image
 docker-build:
@@ -30,7 +24,7 @@ docker-run:
 		-e DD_VERSION=1.0.0 \
 		datadog-sample-app:latest
 
-# Deploy to Kubernetes (uses image in k8s/deployment.yaml; for EKS use push-ecr to build/push and deploy app)
+# Deploy to Kubernetes (apply agent, namespace, deployment, service)
 deploy:
 	kubectl apply -f k8s/datadog-agent.yaml
 	kubectl apply -f k8s/namespace.yaml
@@ -43,12 +37,8 @@ push-ecr:
 
 # Clean build artifacts
 clean:
-	mvn clean
-	rm -f dd-java-agent.jar
-
-# Download Datadog Java agent
-download-agent:
-	curl -Lo dd-java-agent.jar https://dtdg.co/latest-java-tracer
+	rm -rf bin/
+	go clean
 
 # Test APIs (requires app to be running)
 test:

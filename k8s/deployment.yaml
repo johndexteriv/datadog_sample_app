@@ -17,14 +17,11 @@ spec:
         app: datadog-sample-app
         version: v1
       annotations:
-        ad.datadoghq.com/datadog-sample-app.logs: '[{"source":"java","service":"datadog-sample-app"}]'
-        ad.datadoghq.com/datadog-sample-app.check_names: '["java"]'
-        ad.datadoghq.com/datadog-sample-app.init_configs: '[{}]'
-        ad.datadoghq.com/datadog-sample-app.instances: '[{"logs": [{"type": "file", "path": "/var/log/app.log", "source": "java", "service": "datadog-sample-app"}]}]'
+        ad.datadoghq.com/datadog-sample-app.logs: '[{"source":"go","service":"datadog-sample-app"}]'
     spec:
       containers:
       - name: datadog-sample-app
-        # On EKS use ECR image: run "make push-ecr" to build/push and set this to <account>.dkr.ecr.<region>.amazonaws.com/datadog-sample-app:latest
+        # On EKS use ECR image: run "make deploy-eks" or "make push-ecr" to build/push and set this to <account>.dkr.ecr.<region>.amazonaws.com/datadog-sample-app:latest
         image: datadog-sample-app:latest
         imagePullPolicy: IfNotPresent
         ports:
@@ -37,6 +34,8 @@ spec:
               fieldPath: status.hostIP
         - name: DD_TRACE_AGENT_PORT
           value: "8126"
+        - name: DD_DOGSTATSD_PORT
+          value: "8125"
         - name: DD_ENTITY_ID
           valueFrom:
             fieldRef:
@@ -74,11 +73,11 @@ spec:
           httpGet:
             path: /api/health/live
             port: 8080
-          initialDelaySeconds: 30
+          initialDelaySeconds: 15
           periodSeconds: 10
         readinessProbe:
           httpGet:
             path: /api/health/ready
             port: 8080
-          initialDelaySeconds: 10
+          initialDelaySeconds: 5
           periodSeconds: 5

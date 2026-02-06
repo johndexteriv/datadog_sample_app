@@ -73,6 +73,14 @@ resource "kubernetes_deployment" "app" {
             }
           }
           env {
+            name  = "DD_TRACE_AGENT_PORT"
+            value = "8126"
+          }
+          env {
+            name  = "DD_DOGSTATSD_PORT"
+            value = "8125"
+          }
+          env {
             name = "DD_ENTITY_ID"
             value_from {
               field_ref {
@@ -120,14 +128,13 @@ resource "kubernetes_deployment" "app" {
             }
           }
 
-          # Give JVM time to start (128Mi was tight; 192Mi + longer delays reduce restarts)
           liveness_probe {
             http_get {
               path = "/api/health/live"
               port = 8080
             }
-            initial_delay_seconds = 90
-            period_seconds        = 15
+            initial_delay_seconds = 15
+            period_seconds        = 10
           }
 
           readiness_probe {
@@ -135,8 +142,8 @@ resource "kubernetes_deployment" "app" {
               path = "/api/health/ready"
               port = 8080
             }
-            initial_delay_seconds = 60
-            period_seconds        = 10
+            initial_delay_seconds = 5
+            period_seconds        = 5
           }
         }
       }

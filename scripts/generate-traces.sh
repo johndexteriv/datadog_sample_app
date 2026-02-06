@@ -51,8 +51,6 @@ for ((i=1; i<=LOOPS; i++)); do
   # Metrics
   curl -s -o /dev/null "${BASE_URL}/api/metrics/demo"
   curl -s -o /dev/null -X POST "${BASE_URL}/api/metrics/custom?name=trace.gen&value=1"
-  # Actuator
-  curl -s -o /dev/null "${BASE_URL}/actuator/health"
 done
 
 echo ""

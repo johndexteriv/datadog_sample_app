@@ -1,32 +1,23 @@
-FROM maven:3.9-eclipse-temurin-17 AS build
+# Build stage
+FROM golang:1.21-alpine AS build
 WORKDIR /app
-COPY pom.xml .
-COPY src ./src
-RUN mvn clean package -DskipTests
+RUN apk add --no-cache git ca-certificates tzdata
 
-FROM eclipse-temurin:17-jre-alpine
+COPY go.mod ./
+COPY . .
+# Generate go.sum if missing, then build
+RUN go mod download && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o server .
+
+# Runtime stage
+FROM alpine:3.19
 WORKDIR /app
+RUN apk add --no-cache ca-certificates tzdata
+COPY --from=build /app/server .
 
-# Install Datadog Java Agent
-RUN apk add --no-cache curl && \
-    curl -Lo /app/dd-java-agent.jar https://dtdg.co/latest-java-tracer && \
-    apk del curl
-
-# Copy application JAR
-COPY --from=build /app/target/*.jar app.jar
-
-# Expose port
 EXPOSE 8080
 
-# Run with Datadog Java Agent
-ENTRYPOINT ["java", \
-    "-javaagent:/app/dd-java-agent.jar", \
-    "-Ddd.service=datadog-sample-app", \
-    "-Ddd.env=${DD_ENV:-production}", \
-    "-Ddd.version=${DD_VERSION:-1.0.0}", \
-    "-Ddd.trace.enabled=true", \
-    "-Ddd.logs.injection=true", \
-    "-Ddd.profiling.enabled=true", \
-    "-Ddd.trace.analytics.enabled=true", \
-    "-Ddd.trace.sample.rate=1.0", \
-    "-jar", "app.jar"]
+# Datadog tracer and agent config via env (set in K8s/Terraform):
+# DD_AGENT_HOST, DD_TRACE_AGENT_PORT=8126, DD_SERVICE, DD_ENV, DD_VERSION
+# Agent dual-ships to Groundcover (see k8s/datadog-agent.yaml, terraform/datadog.tf)
+ENTRYPOINT ["./server"]
+CMD []

@@ -1,3 +1,7 @@
+# Go
+bin/
+*.exe
+
 target/
 !.mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/

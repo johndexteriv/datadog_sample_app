@@ -1,6 +1,6 @@
-# Datadog Sample Java Application
+# Datadog Sample Application (Go)
 
-A sample Spring Boot Java application with Datadog instrumentation for APM tracing, metrics, and logs. This application can be deployed to Kubernetes and includes multiple REST APIs for demonstration purposes.
+A sample Go application with Datadog instrumentation for APM tracing, metrics (DogStatsD), and logs. The app can be deployed to Kubernetes (including AWS EKS) and dual-ships telemetry to both Datadog and Groundcover via the Datadog Agent.
 
 ## Features
 
@@ -13,17 +13,16 @@ A sample Spring Boot Java application with Datadog instrumentation for APM traci
   - Metrics Demo API (`/api/metrics`)
 
 - **Datadog Integration**:
-  - APM Tracing with automatic instrumentation
-  - Custom metrics via Micrometer
+  - APM tracing via `dd-trace-go` (sends to Datadog Agent; agent dual-ships to Groundcover)
+  - Custom metrics via DogStatsD (agent dual-ships to Groundcover custom-metrics)
   - Structured logging with trace correlation
-  - Kubernetes-ready deployment
+  - Kubernetes- and EKS-ready deployment
 
 - **Terraform for AWS EKS** – Deploy VPC, EKS cluster, Datadog Agent, and the app to Kubernetes on AWS (see [terraform/README.md](terraform/README.md)).
 
 ## Prerequisites
 
-- Java 17 or higher
-- Maven 3.6+
+- Go 1.21 or higher
 - Docker
 - (For EKS) AWS CLI and Terraform ≥ 1.5
 - (For Kubernetes) A cluster or use Terraform to create EKS
@@ -33,15 +32,17 @@ A sample Spring Boot Java application with Datadog instrumentation for APM traci
 
 ### Option A: Run locally and use the UI
 
-1. **Build and run**
+1. **Fetch dependencies and build**
    ```bash
-   mvn clean package
-   java -jar target/sample-app-1.0.0.jar
+   go mod tidy
+   go build -o bin/server .
+   ./bin/server
    ```
+   Or: `make build && make run`
 2. **Open the UI**  
    In your browser go to [http://localhost:8080](http://localhost:8080). Use the tabs to manage **Users**, **Products**, **Orders**, and view **Health** and **Metrics**.
 3. **(Optional) Connect to Datadog**  
-   Run with the [Datadog Java agent](https://docs.datadoghq.com/tracing/trace_collection/dd_libraries/java/) and point `DD_AGENT_HOST` at your agent (e.g. `host.docker.internal` if the agent runs in Docker).
+   Set `DD_AGENT_HOST` to your agent (e.g. `host.docker.internal` if the agent runs in Docker) and run `./bin/server` or `make run-datadog`.
 
 ### Option B: Deploy to AWS EKS with Terraform
 
@@ -89,28 +90,24 @@ If you already have a cluster (minikube, kind, or cloud), use the YAML in `k8s/`
 
 ```
 datadog_sample_app/
-├── src/main/
-│   ├── java/com/datadog/sample/
-│   │   ├── SampleApplication.java
-│   │   ├── controller/              # REST controllers
-│   │   ├── service/                 # Business logic
-│   │   └── model/                   # Data models
-│   └── resources/
-│       ├── application.properties
-│       └── static/                  # Web UI
-│           ├── index.html
-│           ├── css/style.css
-│           └── js/api.js, ui.js
+├── main.go                          # Entry point, tracer & server
+├── internal/
+│   ├── handlers/                    # HTTP handlers (users, products, orders, health, metrics)
+│   ├── models/                      # User, Product, Order
+│   ├── server/                      # Chi router, static files, middleware
+│   │   └── static/                  # Web UI (index.html, css/, js/)
+│   └── store/                       # In-memory store
 ├── terraform/                       # AWS EKS + Datadog + app
 │   ├── main.tf, variables.tf, outputs.tf
 │   ├── ecr.tf, kubernetes.tf, datadog.tf
 │   └── README.md
 ├── k8s/                             # Plain Kubernetes manifests
+│   ├── namespace.yaml
 │   ├── deployment.yaml
 │   ├── service.yaml
-│   └── datadog-agent.yaml
+│   └── datadog-agent.yaml           # Agent with dual-ship to Groundcover
 ├── Dockerfile
-├── pom.xml
+├── go.mod
 └── README.md
 ```
 
@@ -142,33 +139,25 @@ datadog_sample_app/
 - `GET /api/metrics/demo` - Demo metrics endpoint
 - `POST /api/metrics/custom?name={name}&value={value}` - Create custom metric
 
-### Actuator Endpoints
-- `GET /actuator/health` - Spring Boot health
-- `GET /actuator/metrics` - Spring Boot metrics
-- `GET /actuator/prometheus` - Prometheus metrics
-
 ## Local Development
 
 ### Build the Application
 
 ```bash
-mvn clean package
+go mod tidy
+go build -o bin/server .
+# or: make build
 ```
 
 ### Run Locally
 
 ```bash
 # Without Datadog agent (for basic testing)
-java -jar target/sample-app-1.0.0.jar
+./bin/server
 
-# With Datadog Java agent
-java -javaagent:dd-java-agent.jar \
-  -Ddd.service=datadog-sample-app \
-  -Ddd.env=local \
-  -Ddd.version=1.0.0 \
-  -Ddd.trace.enabled=true \
-  -Ddd.logs.injection=true \
-  -jar target/sample-app-1.0.0.jar
+# With Datadog agent (set DD_AGENT_HOST to agent host)
+DD_AGENT_HOST=localhost DD_ENV=local ./bin/server
+# or: make run-datadog
 ```
 
 The application will be available at `http://localhost:8080`.
@@ -395,24 +384,23 @@ kubectl exec -n datadog -it <agent-pod-name> -- netstat -tlnp | grep 8126
 
 ### Adding More APIs
 
-1. Create a new controller in `src/main/java/com/datadog/sample/controller/`
-2. Add `@Trace` annotations for custom tracing
-3. Use `@Autowired MeterRegistry` for custom metrics
-4. Use SLF4J logger for structured logging
+1. Add handlers in `internal/handlers/` and routes in `internal/server/server.go`
+2. Use `tracer.SpanFromContext` or chi middleware for custom spans
+3. Use the injected `statsd.Client` for custom metrics (DogStatsD)
+4. Use `log/slog` for structured logging
 
 ### Changing Service Name
 
 Update the following:
-- `application.properties`: `dd.service`
-- `Dockerfile`: `-Ddd.service=...`
+- `main.go`: default in `getEnv("DD_SERVICE", ...)`
 - `k8s/deployment.yaml`: `DD_SERVICE` environment variable
+- Terraform `kubernetes.tf`: `DD_SERVICE` env var
 
 ## Resources
 
-- [Datadog Java Tracer Documentation](https://docs.datadoghq.com/tracing/setup_overview/setup/java/)
+- [Datadog Go Tracer](https://docs.datadoghq.com/tracing/setup_overview/setup/go/)
 - [Datadog Kubernetes Integration](https://docs.datadoghq.com/agent/kubernetes/)
-- [Spring Boot Documentation](https://spring.io/projects/spring-boot)
-- [Micrometer Documentation](https://micrometer.io/docs)
+- [Dual shipping to Groundcover](docs/DUAL_SHIPPING_GROUNDCOVER.md)
 
 ## License
 

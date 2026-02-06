@@ -1,7 +1,17 @@
 target/
+src/
+pom.xml
 .git/
 .gitignore
 *.md
 .idea/
 .vscode/
 *.iml
+bin/
+terraform/
+helm/
+docs/
+scripts/
+*.sh
+k8s/
+test-apis.sh
