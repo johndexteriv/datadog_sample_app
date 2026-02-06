@@ -11,7 +11,7 @@ These paths are ignored and **will not** be committed or pushed:
 | **Env / secrets** | `.env`, `.env.local`, `.env.*.local`, `*.env` |
 | **Terraform** | `terraform/variables.tf`, `terraform/*.tfvars`, `terraform/terraform.tfvars`, `terraform/terraform.tfvars.*`, `**/*.tfvars` |
 | **Helm** | `helm/**/values.local.yaml`, `helm/**/values.override.yaml`, `helm/**/secrets.yaml` |
-| **Kubernetes** | `k8s/*-secrets.yaml`, `k8s/secrets/` |
+| **Kubernetes** | `k8s/*-secrets.yaml`, `k8s/secrets/`, `k8s/datadog-secret.yaml`, `k8s/*-secret.yaml` |
 
 So: put real API keys and tokens only in those files (or in env vars / `TF_VAR_*`), and they won’t be pushed.
 
@@ -19,7 +19,7 @@ So: put real API keys and tokens only in those files (or in env vars / `TF_VAR_*
 
 1. **Don’t commit real secrets**
    - Use **placeholders** in committed files:
-     - `k8s/datadog-agent.yaml`: Secret uses `REPLACE_WITH_YOUR_DATADOG_API_KEY`.
+     - **K8s:** `k8s/datadog-agent.yaml` does not define the Datadog secret; create it with `kubectl create secret ...` (see top of that file). Do not commit any file that contains a real key.
      - `helm/groundcover-sensor/values.yaml`: uses `REPLACE_WITH_YOUR_GROUNDCOVER_TOKEN`.
    - Put real values in **ignored** files or env:
      - Terraform: `terraform/variables.tf` (gitignored) or `TF_VAR_datadog_api_key` / `terraform.tfvars` (gitignored).
@@ -47,5 +47,5 @@ So: put real API keys and tokens only in those files (or in env vars / `TF_VAR_*
 
 ## If you already pushed secrets
 
-- Rotate those keys/tokens immediately in Datadog, Groundcover, AWS, etc.
+- **Rotate those keys/tokens immediately** in Datadog, Groundcover, AWS, etc. (e.g. Datadog: Organization Settings → API Keys → create new, revoke old.)
 - Remove the file from the index (`git rm --cached <file>`) and commit, so the secret is no longer in new commits. Note: the old commit(s) still contain the secret in history; for a new repo, the cleanest option is to create a fresh repo and push again without those files tracked.

@@ -61,6 +61,8 @@ helm/**/values.local.yaml
 helm/**/values.override.yaml
 helm/**/secrets.yaml
 
-### Kubernetes (user-created secret manifests) ###
+### Kubernetes (user-created secret manifests; never commit API keys) ###
 k8s/*-secrets.yaml
 k8s/secrets/
+k8s/datadog-secret.yaml
+k8s/*-secret.yaml

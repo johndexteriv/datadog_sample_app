@@ -1,4 +1,4 @@
-.PHONY: build run docker-build docker-run deploy deploy-eks clean test generate-traces
+.PHONY: build run docker-build docker-run deploy deploy-eks teardown-eks clean test generate-traces
 
 # Build the application
 build:
@@ -56,6 +56,10 @@ port-forward:
 # Deploy EKS cluster and app (Terraform + build/push image + deploy app)
 deploy-eks:
 	bash scripts/deploy-all.sh
+
+# Tear down EKS: destroy cluster, VPC, ECR, Datadog Agent, and sample app
+teardown-eks:
+	bash scripts/teardown-eks.sh
 
 # Generate traces by hitting APIs (BASE_URL default: http://localhost:8080, LOOPS default: 5)
 # EKS: make port-forward (in another terminal), then make generate-traces

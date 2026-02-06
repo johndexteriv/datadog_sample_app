@@ -1,3 +1,7 @@
+# Before applying: create the Datadog API key secret (do not commit keys to git):
+#   kubectl create secret generic datadog-secret -n datadog --from-literal=api-key='YOUR_DATADOG_API_KEY' --dry-run=client -o yaml | kubectl apply -f -
+# Or: kubectl create secret generic datadog-secret -n datadog --from-literal=api-key="$DD_API_KEY" --dry-run=client -o yaml | kubectl apply -f -
+---
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -189,13 +193,3 @@ spec:
       - name: pointerdir
         hostPath:
           path: /opt/datadog-agent/run
----
-# Dual shipping: set api-key to your Datadog API key (primary intake). Replace the value below or create secret with: kubectl create secret generic datadog-secret -n datadog --from-literal=api-key='YOUR_DATADOG_API_KEY' --dry-run=client -o yaml | kubectl apply -f -
-apiVersion: v1
-kind: Secret
-metadata:
-  name: datadog-secret
-  namespace: datadog
-type: Opaque
-stringData:
-  api-key: "REPLACE_WITH_YOUR_DATADOG_API_KEY"
