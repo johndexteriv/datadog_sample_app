@@ -85,20 +85,20 @@ resource "kubernetes_daemonset" "datadog" {
       spec {
         service_account_name = kubernetes_service_account.datadog.metadata[0].name
         container {
-          name  = "datadog-agent"
-          image = "gcr.io/datadoghq/agent:7"
+          name              = "datadog-agent"
+          image             = "gcr.io/datadoghq/agent:7"
           image_pull_policy = "Always"
           port {
             container_port = 8126
             host_port      = 8126
-            name          = "traceport"
-            protocol      = "TCP"
+            name           = "traceport"
+            protocol       = "TCP"
           }
           port {
             container_port = 8125
             host_port      = 8125
-            name          = "dogstatsdport"
-            protocol      = "UDP"
+            name           = "dogstatsdport"
+            protocol       = "UDP"
           }
           env {
             name = "DD_API_KEY"

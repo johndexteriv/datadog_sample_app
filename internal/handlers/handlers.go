@@ -1,11 +1,15 @@
 package handlers
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"math/rand"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -13,20 +17,45 @@ import (
 	"github.com/datadog/sample-app-go/internal/models"
 	"github.com/datadog/sample-app-go/internal/store"
 	"github.com/go-chi/chi/v5"
+	httptrace "gopkg.in/DataDog/dd-trace-go.v1/contrib/net/http"
 	"gopkg.in/DataDog/dd-trace-go.v1/ddtrace/tracer"
 )
 
 type Handlers struct {
-	Store   *store.Store
-	Statsd  *statsd.Client
-	Counter int64
+	Store         *store.Store
+	Statsd        *statsd.Client
+	Role          string
+	DownstreamURL string
+	HTTPClient    *http.Client
+	Counter       int64
 }
 
-func New(store *store.Store, statsd *statsd.Client) *Handlers {
-	return &Handlers{Store: store, Statsd: statsd}
+type chainPayload struct {
+	OrderID string   `json:"orderId"`
+	Hops    []string `json:"hops"`
+}
+
+type chainResult struct {
+	OrderID    string       `json:"orderId"`
+	Service    string       `json:"service"`
+	Hops       []string     `json:"hops"`
+	Downstream *chainResult `json:"downstream,omitempty"`
+}
+
+func New(store *store.Store, statsdClient *statsd.Client, role string, downstreamURL string) *Handlers {
+	return &Handlers{
+		Store:         store,
+		Statsd:        statsdClient,
+		Role:          role,
+		DownstreamURL: strings.TrimRight(downstreamURL, "/"),
+		HTTPClient: httptrace.WrapClient(&http.Client{
+			Timeout: 3 * time.Second,
+		}),
+	}
 }
 
 func (h *Handlers) Health(w http.ResponseWriter, r *http.Request) {
+	h.incr("health.checks", nil)
 	slog.Debug("Health check endpoint called")
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
@@ -37,24 +66,28 @@ func (h *Handlers) Health(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) Ready(w http.ResponseWriter, r *http.Request) {
+	h.incr("health.ready", nil)
 	slog.Debug("Readiness check endpoint called")
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"status": "READY"})
 }
 
 func (h *Handlers) Live(w http.ResponseWriter, r *http.Request) {
+	h.incr("health.live", nil)
 	slog.Debug("Liveness check endpoint called")
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"status": "ALIVE"})
 }
 
 func (h *Handlers) GetUsers(w http.ResponseWriter, r *http.Request) {
+	h.incr("users.requests", []string{"operation:list"})
 	slog.Info("Fetching all users")
 	users := h.Store.GetAllUsers()
 	writeJSON(w, users)
 }
 
 func (h *Handlers) GetUser(w http.ResponseWriter, r *http.Request) {
+	h.incr("users.requests", []string{"operation:get"})
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	slog.Info("Fetching user", "id", id)
 	u := h.Store.GetUserByID(id)
@@ -66,6 +99,7 @@ func (h *Handlers) GetUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) CreateUser(w http.ResponseWriter, r *http.Request) {
+	h.incr("users.requests", []string{"operation:create"})
 	var u models.User
 	if err := json.NewDecoder(r.Body).Decode(&u); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -78,6 +112,7 @@ func (h *Handlers) CreateUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) UpdateUser(w http.ResponseWriter, r *http.Request) {
+	h.incr("users.requests", []string{"operation:update"})
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	var u models.User
 	if err := json.NewDecoder(r.Body).Decode(&u); err != nil {
@@ -94,6 +129,7 @@ func (h *Handlers) UpdateUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) DeleteUser(w http.ResponseWriter, r *http.Request) {
+	h.incr("users.requests", []string{"operation:delete"})
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	slog.Info("Deleting user", "id", id)
 	if !h.Store.DeleteUser(id) {
@@ -104,12 +140,14 @@ func (h *Handlers) DeleteUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) GetProducts(w http.ResponseWriter, r *http.Request) {
+	h.incr("products.requests", []string{"operation:list"})
 	slog.Info("Fetching all products")
 	products := h.Store.GetAllProducts()
 	writeJSON(w, products)
 }
 
 func (h *Handlers) GetProduct(w http.ResponseWriter, r *http.Request) {
+	h.incr("products.requests", []string{"operation:get"})
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	slog.Info("Fetching product", "id", id)
 	p := h.Store.GetProductByID(id)
@@ -121,6 +159,7 @@ func (h *Handlers) GetProduct(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) CreateProduct(w http.ResponseWriter, r *http.Request) {
+	h.incr("products.requests", []string{"operation:create"})
 	var p models.Product
 	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -133,6 +172,7 @@ func (h *Handlers) CreateProduct(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) SearchProducts(w http.ResponseWriter, r *http.Request) {
+	h.incr("products.requests", []string{"operation:search"})
 	query := r.URL.Query().Get("query")
 	slog.Info("Searching products", "query", query)
 	products := h.Store.SearchProducts(query)
@@ -140,12 +180,14 @@ func (h *Handlers) SearchProducts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) GetOrders(w http.ResponseWriter, r *http.Request) {
+	h.incr("orders.requests", []string{"operation:list"})
 	slog.Info("Fetching all orders")
 	orders := h.Store.GetAllOrders()
 	writeJSON(w, orders)
 }
 
 func (h *Handlers) GetOrder(w http.ResponseWriter, r *http.Request) {
+	h.incr("orders.requests", []string{"operation:get"})
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	slog.Info("Fetching order", "id", id)
 	o := h.Store.GetOrderByID(id)
@@ -157,6 +199,7 @@ func (h *Handlers) GetOrder(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) CreateOrder(w http.ResponseWriter, r *http.Request) {
+	h.incr("orders.requests", []string{"operation:create"})
 	var o models.Order
 	if err := json.NewDecoder(r.Body).Decode(&o); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -169,6 +212,7 @@ func (h *Handlers) CreateOrder(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) UpdateOrderStatus(w http.ResponseWriter, r *http.Request) {
+	h.incr("orders.requests", []string{"operation:update_status"})
 	id, _ := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	status := r.URL.Query().Get("status")
 	slog.Info("Updating order status", "id", id, "status", status)
@@ -180,27 +224,118 @@ func (h *Handlers) UpdateOrderStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, updated)
 }
 
+func (h *Handlers) Checkout(w http.ResponseWriter, r *http.Request) {
+	result, err := h.processChain(r.Context(), chainPayload{
+		OrderID: fmt.Sprintf("order-%d", time.Now().UnixNano()),
+	})
+	if err != nil {
+		slog.Error("Checkout chain failed", "role", h.Role, "err", err)
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	writeJSON(w, result)
+}
+
+func (h *Handlers) ProcessStep(w http.ResponseWriter, r *http.Request) {
+	var payload chainPayload
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	result, err := h.processChain(r.Context(), payload)
+	if err != nil {
+		slog.Error("Service chain failed", "role", h.Role, "err", err)
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	writeJSON(w, result)
+}
+
+func (h *Handlers) processChain(ctx context.Context, payload chainPayload) (chainResult, error) {
+	span, ctx := tracer.StartSpanFromContext(ctx, "checkout."+h.Role)
+	defer span.Finish()
+
+	span.SetTag("service.role", h.Role)
+	span.SetTag("downstream.url", h.DownstreamURL)
+
+	payload.Hops = append(payload.Hops, h.Role)
+	h.incr("checkout.hops", []string{"role:" + h.Role})
+	h.gauge("checkout.hop_count", float64(len(payload.Hops)), []string{"role:" + h.Role})
+
+	// Add small, visible work per service so the distributed trace has useful timing.
+	time.Sleep(time.Duration(20+rand.Intn(40)) * time.Millisecond)
+
+	result := chainResult{
+		OrderID: payload.OrderID,
+		Service: h.Role,
+		Hops:    payload.Hops,
+	}
+	if h.DownstreamURL == "" {
+		setSpanStatusCode(span, http.StatusOK)
+		return result, nil
+	}
+
+	downstream, err := h.callDownstream(ctx, payload)
+	if err != nil {
+		span.SetTag("error", err)
+		setSpanStatusCode(span, http.StatusBadGateway)
+		return result, err
+	}
+	result.Downstream = &downstream
+	result.Hops = downstream.Hops
+	setSpanStatusCode(span, http.StatusOK)
+	return result, nil
+}
+
+func (h *Handlers) callDownstream(ctx context.Context, payload chainPayload) (chainResult, error) {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return chainResult{}, err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.DownstreamURL+"/internal/process", bytes.NewReader(body))
+	if err != nil {
+		return chainResult{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := h.HTTPClient.Do(req)
+	if err != nil {
+		return chainResult{}, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= http.StatusBadRequest {
+		return chainResult{}, fmt.Errorf("downstream %s returned %s", h.DownstreamURL, resp.Status)
+	}
+
+	var result chainResult
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return chainResult{}, err
+	}
+	return result, nil
+}
+
 func (h *Handlers) MetricsDemo(w http.ResponseWriter, r *http.Request) {
-	span, _ := tracer.SpanFromContext(r.Context())
-	if span != nil {
-		span.SetOperationName("metrics.demo")
+	if span, ok := tracer.SpanFromContext(r.Context()); ok {
+		span.SetTag("resource.name", "metrics.demo")
 	}
 	slog.Info("Demo metrics endpoint called")
-	atomic.AddInt64(&h.Counter, 1)
-	if h.Statsd != nil {
-		_ = h.Statsd.Incr("sample_app.requests", []string{"endpoint:metrics"}, 1)
-	}
+	counter := atomic.AddInt64(&h.Counter, 1)
+	randomValue := rand.Intn(100)
+	h.incr("metrics.demo.requests", nil)
+	h.gauge("metrics.demo.random_value", float64(randomValue), nil)
 	writeJSON(w, map[string]any{
-		"message":    "Metrics demo endpoint",
-		"counter":    atomic.LoadInt64(&h.Counter),
-		"randomValue": rand.Intn(100),
+		"message":     "Metrics demo endpoint",
+		"counter":     counter,
+		"randomValue": randomValue,
 	})
 }
 
 func (h *Handlers) MetricsCustom(w http.ResponseWriter, r *http.Request) {
-	span, _ := tracer.SpanFromContext(r.Context())
-	if span != nil {
-		span.SetOperationName("metrics.custom")
+	if span, ok := tracer.SpanFromContext(r.Context()); ok {
+		span.SetTag("resource.name", "metrics.custom")
 	}
 	name := r.URL.Query().Get("name")
 	valStr := r.URL.Query().Get("value")
@@ -210,10 +345,8 @@ func (h *Handlers) MetricsCustom(w http.ResponseWriter, r *http.Request) {
 	value, _ := strconv.ParseFloat(valStr, 64)
 	slog.Info("Custom metric", "name", name, "value", value)
 	atomic.AddInt64(&h.Counter, 1)
-	if h.Statsd != nil {
-		_ = h.Statsd.Incr("sample_app.requests", []string{"endpoint:metrics"}, 1)
-		_ = h.Statsd.Gauge(name, value, []string{}, 1)
-	}
+	h.incr("metrics.custom.requests", nil)
+	h.gauge("metrics.custom.value", value, []string{"metric_name:" + name})
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{
 		"status": "Metric recorded",
@@ -225,4 +358,29 @@ func (h *Handlers) MetricsCustom(w http.ResponseWriter, r *http.Request) {
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(v)
+}
+
+func (h *Handlers) incr(name string, tags []string) {
+	if h.Statsd == nil {
+		return
+	}
+	h.Statsd.Incr(name, tags, 1)
+}
+
+func (h *Handlers) gauge(name string, value float64, tags []string) {
+	if h.Statsd == nil {
+		return
+	}
+	h.Statsd.Gauge(name, value, tags, 1)
+}
+
+func setSpanStatusCode(span tracer.Span, statusCode int) {
+	if statusCode >= http.StatusBadRequest {
+		span.SetTag("status_code", "Error")
+	} else {
+		span.SetTag("status_code", "Ok")
+	}
+	span.SetTag("http.status_code", statusCode)
+	span.SetTag("http_status_code", statusCode)
+	span.SetTag("http.response.status_code", statusCode)
 }

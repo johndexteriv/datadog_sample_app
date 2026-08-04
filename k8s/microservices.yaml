@@ -1,0 +1,263 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: datadog-sample-catalog
+  namespace: datadog-sample-app
+  labels:
+    app: datadog-sample-catalog
+    role: catalog
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: datadog-sample-catalog
+  template:
+    metadata:
+      labels:
+        app: datadog-sample-catalog
+        role: catalog
+      annotations:
+        ad.datadoghq.com/datadog-sample-app.logs: '[{"source":"go","service":"datadog-sample-catalog"}]'
+    spec:
+      containers:
+      - name: datadog-sample-app
+        image: datadog-sample-app:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8080
+          name: http
+        env:
+        - name: APP_ROLE
+          value: "catalog"
+        - name: DOWNSTREAM_URL
+          value: "http://datadog-sample-inventory.datadog-sample-app.svc.cluster.local"
+        - name: DD_SERVICE
+          value: "datadog-sample-catalog"
+        - name: DD_AGENT_HOST
+          valueFrom:
+            fieldRef:
+              fieldPath: status.hostIP
+        - name: DD_TRACE_AGENT_PORT
+          value: "8126"
+        - name: DD_DOGSTATSD_PORT
+          value: "8125"
+        - name: DD_ENV
+          value: "production"
+        - name: DD_VERSION
+          value: "1.0.0"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: datadog-sample-catalog
+  namespace: datadog-sample-app
+  labels:
+    app: datadog-sample-catalog
+    role: catalog
+spec:
+  type: ClusterIP
+  ports:
+  - port: 80
+    targetPort: 8080
+    protocol: TCP
+    name: http
+  selector:
+    app: datadog-sample-catalog
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: datadog-sample-inventory
+  namespace: datadog-sample-app
+  labels:
+    app: datadog-sample-inventory
+    role: inventory
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: datadog-sample-inventory
+  template:
+    metadata:
+      labels:
+        app: datadog-sample-inventory
+        role: inventory
+      annotations:
+        ad.datadoghq.com/datadog-sample-app.logs: '[{"source":"go","service":"datadog-sample-inventory"}]'
+    spec:
+      containers:
+      - name: datadog-sample-app
+        image: datadog-sample-app:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8080
+          name: http
+        env:
+        - name: APP_ROLE
+          value: "inventory"
+        - name: DOWNSTREAM_URL
+          value: "http://datadog-sample-payment.datadog-sample-app.svc.cluster.local"
+        - name: DD_SERVICE
+          value: "datadog-sample-inventory"
+        - name: DD_AGENT_HOST
+          valueFrom:
+            fieldRef:
+              fieldPath: status.hostIP
+        - name: DD_TRACE_AGENT_PORT
+          value: "8126"
+        - name: DD_DOGSTATSD_PORT
+          value: "8125"
+        - name: DD_ENV
+          value: "production"
+        - name: DD_VERSION
+          value: "1.0.0"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: datadog-sample-inventory
+  namespace: datadog-sample-app
+  labels:
+    app: datadog-sample-inventory
+    role: inventory
+spec:
+  type: ClusterIP
+  ports:
+  - port: 80
+    targetPort: 8080
+    protocol: TCP
+    name: http
+  selector:
+    app: datadog-sample-inventory
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: datadog-sample-payment
+  namespace: datadog-sample-app
+  labels:
+    app: datadog-sample-payment
+    role: payment
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: datadog-sample-payment
+  template:
+    metadata:
+      labels:
+        app: datadog-sample-payment
+        role: payment
+      annotations:
+        ad.datadoghq.com/datadog-sample-app.logs: '[{"source":"go","service":"datadog-sample-payment"}]'
+    spec:
+      containers:
+      - name: datadog-sample-app
+        image: datadog-sample-app:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8080
+          name: http
+        env:
+        - name: APP_ROLE
+          value: "payment"
+        - name: DOWNSTREAM_URL
+          value: "http://datadog-sample-shipping.datadog-sample-app.svc.cluster.local"
+        - name: DD_SERVICE
+          value: "datadog-sample-payment"
+        - name: DD_AGENT_HOST
+          valueFrom:
+            fieldRef:
+              fieldPath: status.hostIP
+        - name: DD_TRACE_AGENT_PORT
+          value: "8126"
+        - name: DD_DOGSTATSD_PORT
+          value: "8125"
+        - name: DD_ENV
+          value: "production"
+        - name: DD_VERSION
+          value: "1.0.0"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: datadog-sample-payment
+  namespace: datadog-sample-app
+  labels:
+    app: datadog-sample-payment
+    role: payment
+spec:
+  type: ClusterIP
+  ports:
+  - port: 80
+    targetPort: 8080
+    protocol: TCP
+    name: http
+  selector:
+    app: datadog-sample-payment
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: datadog-sample-shipping
+  namespace: datadog-sample-app
+  labels:
+    app: datadog-sample-shipping
+    role: shipping
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: datadog-sample-shipping
+  template:
+    metadata:
+      labels:
+        app: datadog-sample-shipping
+        role: shipping
+      annotations:
+        ad.datadoghq.com/datadog-sample-app.logs: '[{"source":"go","service":"datadog-sample-shipping"}]'
+    spec:
+      containers:
+      - name: datadog-sample-app
+        image: datadog-sample-app:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8080
+          name: http
+        env:
+        - name: APP_ROLE
+          value: "shipping"
+        - name: DOWNSTREAM_URL
+          value: ""
+        - name: DD_SERVICE
+          value: "datadog-sample-shipping"
+        - name: DD_AGENT_HOST
+          valueFrom:
+            fieldRef:
+              fieldPath: status.hostIP
+        - name: DD_TRACE_AGENT_PORT
+          value: "8126"
+        - name: DD_DOGSTATSD_PORT
+          value: "8125"
+        - name: DD_ENV
+          value: "production"
+        - name: DD_VERSION
+          value: "1.0.0"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: datadog-sample-shipping
+  namespace: datadog-sample-app
+  labels:
+    app: datadog-sample-shipping
+    role: shipping
+spec:
+  type: ClusterIP
+  ports:
+  - port: 80
+    targetPort: 8080
+    protocol: TCP
+    name: http
+  selector:
+    app: datadog-sample-shipping

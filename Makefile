@@ -1,4 +1,4 @@
-.PHONY: build run docker-build docker-run deploy deploy-eks teardown-eks clean test generate-traces
+.PHONY: build run docker-build docker-run deploy deploy-eks teardown-eks clean test generate-traces verify-groundcover
 
 # Build the application
 build:
@@ -57,6 +57,10 @@ port-forward:
 deploy-eks:
 	bash scripts/deploy-all.sh
 
+# Finish EKS app deploy when cluster exists but app/LoadBalancer do not (build, push, terraform apply)
+deploy-eks-app:
+	bash scripts/deploy-eks-app-only.sh
+
 # Tear down EKS: destroy cluster, VPC, ECR, Datadog Agent, and sample app
 teardown-eks:
 	bash scripts/teardown-eks.sh
@@ -65,3 +69,7 @@ teardown-eks:
 # EKS: make port-forward (in another terminal), then make generate-traces
 generate-traces:
 	bash scripts/generate-traces.sh http://localhost:8080 5
+
+# Verify Groundcover sensor is running and agent can reach it (requires kubectl + EKS context)
+verify-groundcover:
+	bash scripts/verify-groundcover.sh

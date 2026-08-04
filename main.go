@@ -1,8 +1,8 @@
 package main
 
 import (
-	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 
@@ -14,47 +14,48 @@ import (
 )
 
 func main() {
-	// Datadog tracer (sends to agent; agent dual-ships to Groundcover via k8s config)
-	service := getEnv("DD_SERVICE", "datadog-sample-app")
-	env := getEnv("DD_ENV", "production")
+	serviceName := getEnv("DD_SERVICE", "datadog-sample-app")
+	env := getEnv("DD_ENV", "dev")
 	version := getEnv("DD_VERSION", "1.0.0")
+
 	tracer.Start(
-		tracer.WithService(service),
+		tracer.WithService(serviceName),
 		tracer.WithEnv(env),
 		tracer.WithServiceVersion(version),
-		tracer.WithAnalytics(true),
-		tracer.WithLogStartup(false),
 	)
 	defer tracer.Stop()
 
-	// DogStatsD for metrics (agent receives and dual-ships to Datadog + Groundcover)
-	agentHost := getEnv("DD_AGENT_HOST", "localhost")
-	statsdPort := getEnv("DD_DOGSTATSD_PORT", "8125")
-	statsdAddr := fmt.Sprintf("%s:%s", agentHost, statsdPort)
-	statsdClient, err := statsd.New(statsdAddr,
-		statsd.WithNamespace(""),
+	statsdClient, err := statsd.New(
+		net.JoinHostPort(getEnv("DD_AGENT_HOST", "127.0.0.1"), getEnv("DD_DOGSTATSD_PORT", "8125")),
+		statsd.WithNamespace("datadog_sample_app."),
 		statsd.WithTags([]string{
-			"application:datadog-sample-app",
-			"environment:" + env,
+			"service:" + serviceName,
+			"env:" + env,
+			"version:" + version,
 		}),
 	)
 	if err != nil {
-		slog.Warn("StatsD unavailable, metrics will be in-process only", "err", err)
-		statsdClient = nil
-	} else {
+		slog.Warn("DogStatsD client disabled", "err", err)
+	}
+	if statsdClient != nil {
 		defer statsdClient.Close()
 	}
 
 	st := store.New()
-	h := handlers.New(st, statsdClient)
-	srv := server.New(h, service)
+	h := handlers.New(
+		st,
+		statsdClient,
+		getEnv("APP_ROLE", "frontend"),
+		getEnv("DOWNSTREAM_URL", ""),
+	)
+	srv := server.New(h, serviceName, statsdClient)
 
 	port := getEnv("PORT", "8080")
 	if p := os.Getenv("SERVER_PORT"); p != "" {
 		port = p
 	}
 	addr := ":" + port
-	slog.Info("Starting server", "addr", addr, "service", service)
+	slog.Info("Starting server", "addr", addr, "service", serviceName)
 	if err := http.ListenAndServe(addr, srv); err != nil {
 		slog.Error("Server failed", "err", err)
 		os.Exit(1)

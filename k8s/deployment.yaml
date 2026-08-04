@@ -17,7 +17,7 @@ spec:
         app: datadog-sample-app
         version: v1
       annotations:
-        ad.datadoghq.com/datadog-sample-app.logs: '[{"source":"go","service":"datadog-sample-app"}]'
+        ad.datadoghq.com/datadog-sample-app.logs: '[{"source":"go","service":"datadog-sample-frontend"}]'
     spec:
       containers:
       - name: datadog-sample-app
@@ -45,7 +45,11 @@ spec:
         - name: DD_VERSION
           value: "1.0.0"
         - name: DD_SERVICE
-          value: "datadog-sample-app"
+          value: "datadog-sample-frontend"
+        - name: APP_ROLE
+          value: "frontend"
+        - name: DOWNSTREAM_URL
+          value: "http://datadog-sample-catalog.datadog-sample-app.svc.cluster.local"
         - name: DD_LOGS_INJECTION
           value: "true"
         - name: DD_TRACE_ENABLED

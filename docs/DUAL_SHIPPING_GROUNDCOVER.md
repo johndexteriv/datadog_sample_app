@@ -2,6 +2,8 @@
 
 The **Terraform** and **k8s** Datadog Agent in this repo are configured for **dual shipping** to the in-cluster Groundcover sensor: primary = Datadog, with traces and custom metrics also sent to `groundcover-sensor` and `groundcover-custom-metrics`. See [Groundcover: Dual Shipping](https://docs.groundcover.com/integrations/data-sources/datadog/shipping-from-the-datadog-agent#dual-shipping).
 
+**EKS (Terraform):** The Groundcover sensor is **installed by Terraform** when `groundcover_ingestion_key` is set (e.g. in `terraform/terraform.tfvars`). Run `terraform apply` to install or update the sensor. After the sensor is running, the Datadog agent will send traces to it; generate traffic (e.g. hit the app or `make generate-traces`) and check the Groundcover UI.
+
 **If single shipping to Groundcover isn't working** (403 errors, no traces): switching to dual shipping is a good fallback. With dual shipping, the **primary** intake is Datadog (use a real Datadog API key, so no 403), and Groundcover is an **additional** endpoint. Traces appear in both Datadog and Groundcover; the additional endpoints often accept the placeholder `"apikey"` so you don't need a Groundcover ingestion key for traces.
 
 You can send the same telemetry (traces, and optionally logs/metrics) from the **Datadog Agent** to both **Datadog** and **Groundcover** by configuring the agent’s “dual shipping” (additional endpoints).

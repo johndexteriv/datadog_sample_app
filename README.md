@@ -1,6 +1,6 @@
 # Datadog Sample Application (Go)
 
-A sample Go application with Datadog instrumentation for APM tracing, metrics (DogStatsD), and logs. The app can be deployed to Kubernetes (including AWS EKS) and dual-ships telemetry to both Datadog and Groundcover via the Datadog Agent.
+A sample Go application instrumented with Datadog **dd-trace-go** and **DogStatsD**. When deployed to Kubernetes, the app sends traces to the Datadog Agent on `8126` and custom metrics to DogStatsD on `8125`.
 
 ## Features
 
@@ -9,16 +9,16 @@ A sample Go application with Datadog instrumentation for APM tracing, metrics (D
   - User Management API (`/api/users`)
   - Product Management API (`/api/products`)
   - Order Management API (`/api/orders`)
+  - Checkout trace demo (`/api/checkout`) that calls frontend → catalog → inventory → payment → shipping
   - Health Check API (`/api/health`)
   - Metrics Demo API (`/api/metrics`)
 
-- **Datadog Integration**:
-  - APM tracing via `dd-trace-go` (sends to Datadog Agent; agent dual-ships to Groundcover)
-  - Custom metrics via DogStatsD (agent dual-ships to Groundcover custom-metrics)
-  - Structured logging with trace correlation
-  - Kubernetes- and EKS-ready deployment
+- **Datadog APM and metrics**:
+  - HTTP tracing via `dd-trace-go` chi middleware
+  - Request and business metrics via `github.com/DataDog/datadog-go/v5/statsd`
+  - Kubernetes- and EKS-ready deployment with `DD_AGENT_HOST`, `DD_TRACE_AGENT_PORT`, and `DD_DOGSTATSD_PORT` set in Terraform
 
-- **Terraform for AWS EKS** – Deploy VPC, EKS cluster, Datadog Agent, and the app to Kubernetes on AWS (see [terraform/README.md](terraform/README.md)).
+- **Terraform for AWS EKS** – Deploy VPC, EKS cluster, Groundcover sensor, Datadog Agent (optional), and the app (see [terraform/README.md](terraform/README.md)).
 
 ## Prerequisites
 
@@ -41,8 +41,8 @@ A sample Go application with Datadog instrumentation for APM tracing, metrics (D
    Or: `make build && make run`
 2. **Open the UI**  
    In your browser go to [http://localhost:8080](http://localhost:8080). Use the tabs to manage **Users**, **Products**, **Orders**, and view **Health** and **Metrics**.
-3. **(Optional) Connect to Datadog**  
-   Set `DD_AGENT_HOST` to your agent (e.g. `host.docker.internal` if the agent runs in Docker) and run `./bin/server` or `make run-datadog`.
+3. **(Optional) Send traces and metrics to a local Datadog Agent**  
+   Start a Datadog Agent with APM and DogStatsD enabled, then run the app with `DD_AGENT_HOST=localhost`, `DD_TRACE_AGENT_PORT=8126`, and `DD_DOGSTATSD_PORT=8125`.
 
 ### Option B: Deploy to AWS EKS with Terraform
 
@@ -131,6 +131,10 @@ datadog_sample_app/
 - `GET /api/orders/{id}` - Get order by ID
 - `POST /api/orders` - Create new order
 - `PUT /api/orders/{id}/status?status={status}` - Update order status
+
+### Checkout Trace Demo
+- `GET /api/checkout` - Generate a five-hop distributed trace across frontend, catalog, inventory, payment, and shipping services
+- `POST /api/checkout` - Same behavior, useful for load generators that prefer POST traffic
 
 ### Health & Metrics
 - `GET /api/health` - Health check
@@ -358,7 +362,7 @@ kubectl exec -n datadog -it <agent-pod-name> -- agent status
 
 When the agent is configured for **single shipping to Groundcover** (DD_APM_DD_URL / DD_DD_URL point to Groundcover), a **403 "API Key invalid"** usually means one of:
 
-1. **Groundcover sensor not installed** – The agent sends to `groundcover-sensor` and `groundcover-custom-metrics` in the cluster. If those services don’t exist, the agent may hit Datadog’s default intake and get 403 for the placeholder key. **Fix:** Install the Groundcover sensor (and custom-metrics if you use them) in the cluster first. See [helm/groundcover-sensor/README.md](helm/groundcover-sensor/README.md) and [Groundcover: Shipping from the DataDog Agent](https://docs.groundcover.com/integrations/data-sources/datadog/shipping-from-the-datadog-agent).
+1. **Groundcover sensor not installed** – The agent sends to `groundcover-sensor` and `groundcover-custom-metrics` in the cluster. If those services don’t exist, the agent may hit Datadog’s default intake and get 403 for the placeholder key. **Fix (EKS/Terraform):** Set `groundcover_ingestion_key` in `terraform/terraform.tfvars` and run `terraform apply`; Terraform will install the Groundcover Helm chart. Then restart the agent: `kubectl rollout restart daemonset/datadog-agent -n datadog`, generate traffic, and check the Groundcover UI. For non-Terraform clusters, see [helm/groundcover-sensor/README.md](helm/groundcover-sensor/README.md) and [Groundcover: Shipping from the DataDog Agent](https://docs.groundcover.com/integrations/data-sources/datadog/shipping-from-the-datadog-agent).
 
 2. **Custom-metrics endpoint rejecting the placeholder key** – Some setups require a real Groundcover ingestion key for the metrics endpoint. **Fix:** Create a **Third Party** [ingestion key](https://docs.groundcover.com/use-groundcover/remote-access-and-apis/ingestion-keys) in Groundcover (Settings → Access → Ingestion Keys; type = Third Party for Datadog agent), then set it in the agent secret:
    - **Terraform:** `export TF_VAR_groundcover_ingestion_key="gcik_..."` and run `terraform apply` (the secret uses this when set).
