@@ -1,4 +1,4 @@
-.PHONY: build run docker-build docker-run deploy deploy-eks teardown-eks clean test generate-traces verify-groundcover
+.PHONY: build run docker-build docker-run deploy deploy-eks deploy-eks-app teardown-eks teardown-aws clean test generate-traces verify-groundcover
 
 # Build the application
 build:
@@ -64,6 +64,10 @@ deploy-eks-app:
 # Tear down EKS: destroy cluster, VPC, ECR, Datadog Agent, and sample app
 teardown-eks:
 	bash scripts/teardown-eks.sh
+
+# Tear down all AWS infrastructure (EKS, VPC, ECR, K8s resources)
+teardown-aws:
+	bash scripts/teardown-aws.sh
 
 # Generate traces by hitting APIs (BASE_URL default: http://localhost:8080, LOOPS default: 5)
 # EKS: make port-forward (in another terminal), then make generate-traces
