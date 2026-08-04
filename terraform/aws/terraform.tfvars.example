@@ -1,0 +1,13 @@
+# Copy to terraform/aws/terraform.tfvars for AWS-specific infrastructure values.
+# Copy terraform/common.tfvars.example to terraform/common.tfvars for shared
+# Datadog, groundcover, environment, and app runtime values.
+# Do not commit real local terraform.tfvars files.
+
+aws_region   = "us-east-1"
+cluster_name = "datadog-sample-app-eks"
+
+repository_name     = "datadog-sample-app"
+node_instance_types = ["t3.large"]
+desired_size        = 2
+min_size            = 1
+max_size            = 4

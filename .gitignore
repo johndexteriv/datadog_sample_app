@@ -36,25 +36,37 @@ target/
 
 ### Terraform ###
 terraform/.terraform/
+terraform/**/.terraform/
 terraform/.terraform.lock.hcl
+terraform/**/.terraform.lock.hcl
 terraform/*.tfstate
 terraform/*.tfstate.*
+terraform/**/*.tfstate
+terraform/**/*.tfstate.*
 # Variable definitions and values (variables.tf may contain sensitive defaults)
+terraform/variables.tf
+terraform/common.tfvars
 terraform/*.tfvars
 terraform/terraform.tfvars
 terraform/terraform.tfvars.*
 **/*.tfvars
-terraform/variables.tf
 terraform/variables.tf.bak
 terraform/variables.tf.orig
 terraform/variables.tf.local
 terraform/.terraform.tfstate.lock.info
+terraform/**/.terraform.tfstate.lock.info
 terraform/crash.log
 terraform/crash.*.log
+terraform/**/crash.log
+terraform/**/crash.*.log
 terraform/override.tf
 terraform/override.tf.json
 terraform/*_override.tf
 terraform/*_override.tf.json
+terraform/**/override.tf
+terraform/**/override.tf.json
+terraform/**/*_override.tf
+terraform/**/*_override.tf.json
 
 ### Helm (values with API keys / tokens) ###
 helm/**/values.local.yaml

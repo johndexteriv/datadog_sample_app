@@ -18,7 +18,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 go run .
 ```
 
-## EKS / Kubernetes (Groundcover)
+## Kubernetes (Groundcover)
 
 The Terraform deployment sets these env vars for the app container so traces go to the in-cluster Groundcover sensor:
 
@@ -27,7 +27,7 @@ The Terraform deployment sets these env vars for the app container so traces go 
 - `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`
 - `OTEL_RESOURCE_ATTRIBUTES=deployment.environment=...,service.version=1.0.0`
 
-After deploying (`make deploy-eks-app`), generate traffic and confirm traces in the Groundcover UI.
+After deploying to Kubernetes, generate traffic and confirm traces in the Groundcover UI.
 
 ## Fixes applied during migration
 

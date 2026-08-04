@@ -1,31 +1,30 @@
 #!/usr/bin/env bash
-# Finish EKS app deploy: build image, push to ECR, terraform apply with app_image.
-# Run this when the cluster already exists but the app/LoadBalancer were not created
-# (e.g. deploy-all.sh was interrupted after the first terraform apply).
-set -e
+# Finish AWS app deploy when EKS/ECR already exist: build image, push to ECR,
+# then apply the shared Kubernetes layer with app_image.
+set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$REPO_ROOT"
+TF_DIR="$REPO_ROOT/terraform/aws"
+source "$REPO_ROOT/scripts/terraform-common-vars.sh"
+load_terraform_common_vars
 
-cd terraform
-ECR_URL=$(terraform output -raw ecr_repository_url)
-REGION=$(echo "${ECR_URL%%/*}" | cut -d. -f4)
+REGISTRY_URL=$(terraform -chdir="$TF_DIR" output -raw registry_url)
+REGION=$(echo "${REGISTRY_URL%%/*}" | cut -d. -f4)
 cd "$REPO_ROOT"
 
 echo "==> Docker login to ECR"
-aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "${ECR_URL%%/*}"
+aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "${REGISTRY_URL%%/*}"
 
 echo "==> Build Go binary for linux/amd64"
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o server .
 
 echo "==> Build and push app image (linux/amd64 for EKS)"
-docker build --platform linux/amd64 -t "$ECR_URL:latest" "$REPO_ROOT"
-docker push "$ECR_URL:latest"
+docker build --platform linux/amd64 -t "$REGISTRY_URL:latest" "$REPO_ROOT"
+docker push "$REGISTRY_URL:latest"
 rm -f server
 
-echo "==> Terraform apply (deploy app)"
-cd "$REPO_ROOT/terraform"
-terraform apply -auto-approve -input=false -var="app_image=$ECR_URL:latest"
+echo "==> Terraform apply (deploy shared Kubernetes app)"
+terraform -chdir="$TF_DIR" apply -auto-approve -input=false "${terraform_common_args[@]+"${terraform_common_args[@]}"}" -var="app_image=$REGISTRY_URL:latest"
 
 echo ""
 echo "=== App deploy complete ==="

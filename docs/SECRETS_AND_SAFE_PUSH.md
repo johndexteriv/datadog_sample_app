@@ -9,7 +9,7 @@ These paths are ignored and **will not** be committed or pushed:
 | Category | Ignored paths |
 |----------|----------------|
 | **Env / secrets** | `.env`, `.env.local`, `.env.*.local`, `*.env` |
-| **Terraform** | `terraform/variables.tf`, `terraform/*.tfvars`, `terraform/terraform.tfvars`, `terraform/terraform.tfvars.*`, `**/*.tfvars` |
+| **Terraform** | `terraform/common.tfvars`, `terraform/**/*.tfvars`, `terraform/**/.terraform/`, `terraform/**/*.tfstate`, `**/*.tfvars` |
 | **Helm** | `helm/**/values.local.yaml`, `helm/**/values.override.yaml`, `helm/**/secrets.yaml` |
 | **Kubernetes** | `k8s/*-secrets.yaml`, `k8s/secrets/`, `k8s/datadog-secret.yaml`, `k8s/*-secret.yaml` |
 
@@ -22,14 +22,14 @@ So: put real API keys and tokens only in those files (or in env vars / `TF_VAR_*
      - **K8s:** `k8s/datadog-agent.yaml` does not define the Datadog secret; create it with `kubectl create secret ...` (see top of that file). Do not commit any file that contains a real key.
      - `helm/groundcover-sensor/values.yaml`: uses `REPLACE_WITH_YOUR_GROUNDCOVER_TOKEN`.
    - Put real values in **ignored** files or env:
-     - Terraform: `terraform/variables.tf` (gitignored) or `TF_VAR_datadog_api_key` / `terraform.tfvars` (gitignored).
+     - Terraform: `TF_VAR_datadog_api_key`, `TF_VAR_groundcover_ingestion_key`, `terraform/common.tfvars`, or a cloud-root `terraform.tfvars` file such as `terraform/aws/terraform.tfvars` (gitignored).
      - Helm: `helm/groundcover-sensor/values.local.yaml` (gitignored).
      - k8s: create the secret with `kubectl create secret ...`; don’t commit a file with the real key.
 
 2. **Stop tracking any file that has secrets**
-   If `terraform/variables.tf` (or any other sensitive file) was ever committed, remove it from the index so future pushes don’t include it:
+   If a secret-bearing Terraform file was ever committed, remove it from the index so future pushes don’t include it:
    ```bash
-   git rm --cached terraform/variables.tf
+   git rm --cached terraform/aws/terraform.tfvars
    ```
    The file stays on disk but is ignored from then on. Commit this change.
 

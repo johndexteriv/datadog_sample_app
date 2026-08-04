@@ -21,7 +21,7 @@ spec:
     spec:
       containers:
       - name: datadog-sample-app
-        # On EKS use ECR image: run "make deploy-eks" or "make push-ecr" to build/push and set this to <account>.dkr.ecr.<region>.amazonaws.com/datadog-sample-app:latest
+        # For cloud registries, use the image printed by terraform output app_image in terraform/aws, terraform/gcp, or terraform/azure.
         image: datadog-sample-app:latest
         imagePullPolicy: IfNotPresent
         ports:

@@ -1,4 +1,42 @@
-.PHONY: build run docker-build docker-run deploy deploy-eks deploy-eks-app teardown-eks teardown-aws clean test generate-traces verify-groundcover
+.PHONY: help configure init-config build run run-datadog docker-build docker-run deploy clean test port-forward deploy-aws deploy-gcp deploy-azure deploy-aws-app deploy-gcp-app deploy-azure-app deploy-eks deploy-eks-app teardown-aws teardown-gcp teardown-azure teardown-eks init-aws init-gcp init-azure plan-aws plan-gcp plan-azure outputs-aws outputs-gcp outputs-azure kubeconfig-aws kubeconfig-gcp kubeconfig-azure fmt-terraform validate-terraform generate-traces verify-groundcover
+
+TF_COMMON_ARGS = $(shell [ -f terraform/common.tfvars ] && printf '%s' "-var-file=../common.tfvars")
+
+help:
+	@echo "Local targets:"
+	@echo "  make build | run | run-datadog | docker-build | docker-run | clean"
+	@echo "  make deploy | port-forward | generate-traces | verify-groundcover"
+	@echo ""
+	@echo "Config:"
+	@echo "  make configure          # interactively create ignored tfvars files"
+	@echo "  make init-config        # create ignored tfvars files from examples if missing"
+	@echo ""
+	@echo "AWS:"
+	@echo "  make deploy-aws | deploy-aws-app | teardown-aws"
+	@echo "  make init-aws | plan-aws | outputs-aws | kubeconfig-aws"
+	@echo ""
+	@echo "GCP:"
+	@echo "  make deploy-gcp | deploy-gcp-app | teardown-gcp"
+	@echo "  make init-gcp | plan-gcp | outputs-gcp | kubeconfig-gcp"
+	@echo ""
+	@echo "Azure:"
+	@echo "  make deploy-azure | deploy-azure-app | teardown-azure"
+	@echo "  make init-azure | plan-azure | outputs-azure | kubeconfig-azure"
+	@echo ""
+	@echo "Validation:"
+	@echo "  make fmt-terraform | validate-terraform"
+
+# Prompt for cloud, shared keys, and cloud-specific deploy values.
+configure:
+	bash scripts/configure-cloud.sh
+
+# Create local ignored tfvars files without overwriting existing values.
+init-config:
+	@test -f terraform/common.tfvars || cp terraform/common.tfvars.example terraform/common.tfvars
+	@test -f terraform/aws/terraform.tfvars || cp terraform/aws/terraform.tfvars.example terraform/aws/terraform.tfvars
+	@test -f terraform/gcp/terraform.tfvars || cp terraform/gcp/terraform.tfvars.example terraform/gcp/terraform.tfvars
+	@test -f terraform/azure/terraform.tfvars || cp terraform/azure/terraform.tfvars.example terraform/azure/terraform.tfvars
+	@echo "Created missing ignored tfvars files. Edit terraform/common.tfvars and the cloud root you plan to deploy."
 
 # Build the application
 build:
@@ -24,16 +62,14 @@ docker-run:
 		-e DD_VERSION=1.0.0 \
 		datadog-sample-app:latest
 
-# Deploy to Kubernetes (apply agent, namespace, deployment, service)
+# Deploy to any existing Kubernetes cluster using plain manifests.
+# Create the Datadog secret first if you apply k8s/datadog-agent.yaml.
 deploy:
 	kubectl apply -f k8s/datadog-agent.yaml
 	kubectl apply -f k8s/namespace.yaml
 	kubectl apply -f k8s/deployment.yaml
+	kubectl apply -f k8s/microservices.yaml
 	kubectl apply -f k8s/service.yaml
-
-# Push image to ECR and fix ImagePullBackOff (run from repo root; requires AWS CLI + Terraform ECR output)
-push-ecr:
-	bash scripts/push-ecr-and-update-deployment.sh
 
 # Clean build artifacts
 clean:
@@ -53,27 +89,99 @@ test:
 port-forward:
 	kubectl port-forward -n datadog-sample-app svc/datadog-sample-app 8080:80
 
-# Deploy EKS cluster and app (Terraform + build/push image + deploy app)
-deploy-eks:
-	bash scripts/deploy-all.sh
+# Deploy cloud infrastructure and shared Kubernetes app layer.
+deploy-aws:
+	bash scripts/deploy-aws.sh
 
-# Finish EKS app deploy when cluster exists but app/LoadBalancer do not (build, push, terraform apply)
-deploy-eks-app:
-	bash scripts/deploy-eks-app-only.sh
+deploy-gcp:
+	bash scripts/deploy-gcp.sh
 
-# Tear down EKS: destroy cluster, VPC, ECR, Datadog Agent, and sample app
-teardown-eks:
-	bash scripts/teardown-eks.sh
+deploy-azure:
+	bash scripts/deploy-azure.sh
 
-# Tear down all AWS infrastructure (EKS, VPC, ECR, K8s resources)
+# Finish app deploy when cluster and registry already exist.
+deploy-aws-app:
+	bash scripts/deploy-aws-app-only.sh
+
+deploy-gcp-app:
+	bash scripts/deploy-gcp-app-only.sh
+
+deploy-azure-app:
+	bash scripts/deploy-azure-app-only.sh
+
+# Backward-compatible EKS aliases.
+deploy-eks: deploy-aws
+deploy-eks-app: deploy-aws-app
+
+# Tear down cloud infrastructure and shared Kubernetes resources.
 teardown-aws:
 	bash scripts/teardown-aws.sh
 
+teardown-gcp:
+	bash scripts/teardown-gcp.sh
+
+teardown-azure:
+	bash scripts/teardown-azure.sh
+
+# Backward-compatible EKS alias.
+teardown-eks: teardown-aws
+
+# Terraform init helpers.
+init-aws:
+	terraform -chdir=terraform/aws init
+
+init-gcp:
+	terraform -chdir=terraform/gcp init
+
+init-azure:
+	terraform -chdir=terraform/azure init
+
+# Terraform plan helpers. terraform/common.tfvars is included automatically when present.
+plan-aws:
+	terraform -chdir=terraform/aws plan $(TF_COMMON_ARGS)
+
+plan-gcp:
+	terraform -chdir=terraform/gcp plan $(TF_COMMON_ARGS)
+
+plan-azure:
+	terraform -chdir=terraform/azure plan $(TF_COMMON_ARGS)
+
+# Print cloud root outputs, including registry_url, app_image, and kubeconfig command.
+outputs-aws:
+	terraform -chdir=terraform/aws output
+
+outputs-gcp:
+	terraform -chdir=terraform/gcp output
+
+outputs-azure:
+	terraform -chdir=terraform/azure output
+
+# Print the command used to configure kubectl for each managed cluster.
+kubeconfig-aws:
+	terraform -chdir=terraform/aws output -raw configure_kubeconfig_command
+
+kubeconfig-gcp:
+	terraform -chdir=terraform/gcp output -raw configure_kubeconfig_command
+
+kubeconfig-azure:
+	terraform -chdir=terraform/azure output -raw configure_kubeconfig_command
+
+fmt-terraform:
+	terraform -chdir=terraform fmt -recursive
+
+validate-terraform:
+	terraform -chdir=terraform/aws init -backend=false -input=false
+	terraform -chdir=terraform/aws validate
+	terraform -chdir=terraform/gcp init -backend=false -input=false
+	terraform -chdir=terraform/gcp validate
+	terraform -chdir=terraform/azure init -backend=false -input=false
+	terraform -chdir=terraform/azure validate
+
 # Generate traces by hitting APIs (BASE_URL default: http://localhost:8080, LOOPS default: 5)
-# EKS: make port-forward (in another terminal), then make generate-traces
+# Kubernetes: make port-forward (in another terminal), then make generate-traces
 generate-traces:
 	bash scripts/generate-traces.sh http://localhost:8080 5
 
-# Verify Groundcover sensor is running and agent can reach it (requires kubectl + EKS context)
+# Verify Groundcover sensor is running and agent can reach it (requires kubectl context)
 verify-groundcover:
 	bash scripts/verify-groundcover.sh

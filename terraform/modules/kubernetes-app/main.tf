@@ -1,45 +1,25 @@
-# Kubernetes provider configured from EKS module outputs (no data source lookup,
-# so the cluster does not need to exist at plan time)
-provider "kubernetes" {
-  host                   = module.eks.cluster_endpoint
-  cluster_ca_certificate = base64decode(module.eks.cluster_certificate_authority_data)
-
-  exec {
-    api_version = "client.authentication.k8s.io/v1beta1"
-    command     = "aws"
-    args        = ["eks", "get-token", "--cluster-name", module.eks.cluster_name]
-  }
-}
-
-# Application namespace
-resource "kubernetes_namespace" "app" {
-  metadata {
-    name = "datadog-sample-app"
-    labels = {
-      name = "datadog-sample-app"
-    }
-  }
-}
-
 locals {
+  deploy_app     = var.app_image != ""
+  deploy_datadog = var.datadog_api_key != ""
+
   downstream_services = {
     catalog = {
       name           = "datadog-sample-catalog"
       role           = "catalog"
       dd_service     = "datadog-sample-catalog"
-      downstream_url = "http://datadog-sample-inventory.datadog-sample-app.svc.cluster.local"
+      downstream_url = "http://datadog-sample-inventory.${var.app_namespace}.svc.cluster.local"
     }
     inventory = {
       name           = "datadog-sample-inventory"
       role           = "inventory"
       dd_service     = "datadog-sample-inventory"
-      downstream_url = "http://datadog-sample-payment.datadog-sample-app.svc.cluster.local"
+      downstream_url = "http://datadog-sample-payment.${var.app_namespace}.svc.cluster.local"
     }
     payment = {
       name           = "datadog-sample-payment"
       role           = "payment"
       dd_service     = "datadog-sample-payment"
-      downstream_url = "http://datadog-sample-shipping.datadog-sample-app.svc.cluster.local"
+      downstream_url = "http://datadog-sample-shipping.${var.app_namespace}.svc.cluster.local"
     }
     shipping = {
       name           = "datadog-sample-shipping"
@@ -50,15 +30,23 @@ locals {
   }
 }
 
-# Sample app deployment (wait_for_rollout = false so apply does not block if pods are slow or failing)
-resource "kubernetes_deployment" "app" {
-  count = var.app_image != "" ? 1 : 0
+resource "kubernetes_namespace" "app" {
+  metadata {
+    name = var.app_namespace
+    labels = {
+      name = var.app_namespace
+    }
+  }
+}
 
+resource "kubernetes_deployment" "frontend" {
+  count            = local.deploy_app ? 1 : 0
   wait_for_rollout = false
+  depends_on       = [kubernetes_namespace.app]
 
   metadata {
     name      = "datadog-sample-app"
-    namespace = kubernetes_namespace.app.metadata[0].name
+    namespace = var.app_namespace
     labels = {
       app     = "datadog-sample-app"
       version = "v1"
@@ -96,7 +84,6 @@ resource "kubernetes_deployment" "app" {
             name           = "http"
           }
 
-          # Datadog tracing and DogStatsD export to the Datadog Agent on the same node.
           env {
             name = "DD_AGENT_HOST"
             value_from {
@@ -131,7 +118,7 @@ resource "kubernetes_deployment" "app" {
           }
           env {
             name  = "DOWNSTREAM_URL"
-            value = "http://datadog-sample-catalog.datadog-sample-app.svc.cluster.local"
+            value = "http://datadog-sample-catalog.${var.app_namespace}.svc.cluster.local"
           }
           env {
             name  = "DD_ENV"
@@ -197,13 +184,13 @@ resource "kubernetes_deployment" "app" {
 }
 
 resource "kubernetes_deployment" "microservice" {
-  for_each = var.app_image != "" ? local.downstream_services : {}
-
+  for_each         = local.deploy_app ? local.downstream_services : {}
   wait_for_rollout = false
+  depends_on       = [kubernetes_namespace.app]
 
   metadata {
     name      = each.value.name
-    namespace = kubernetes_namespace.app.metadata[0].name
+    namespace = var.app_namespace
     labels = {
       app     = each.value.name
       role    = each.value.role
@@ -343,11 +330,12 @@ resource "kubernetes_deployment" "microservice" {
 }
 
 resource "kubernetes_service" "microservice" {
-  for_each = var.app_image != "" ? local.downstream_services : {}
+  for_each   = local.deploy_app ? local.downstream_services : {}
+  depends_on = [kubernetes_namespace.app]
 
   metadata {
     name      = each.value.name
-    namespace = kubernetes_namespace.app.metadata[0].name
+    namespace = var.app_namespace
     labels = {
       app  = each.value.name
       role = each.value.role
@@ -368,13 +356,13 @@ resource "kubernetes_service" "microservice" {
   }
 }
 
-# Sample app service
-resource "kubernetes_service" "app" {
-  count = var.app_image != "" ? 1 : 0
+resource "kubernetes_service" "frontend" {
+  count      = local.deploy_app ? 1 : 0
+  depends_on = [kubernetes_namespace.app]
 
   metadata {
     name      = "datadog-sample-app"
-    namespace = kubernetes_namespace.app.metadata[0].name
+    namespace = var.app_namespace
     labels = {
       app = "datadog-sample-app"
     }
@@ -394,13 +382,13 @@ resource "kubernetes_service" "app" {
   }
 }
 
-# Optional: LoadBalancer service for external UI access
-resource "kubernetes_service" "app_lb" {
-  count = var.app_image != "" ? 1 : 0
+resource "kubernetes_service" "frontend_lb" {
+  count      = local.deploy_app ? 1 : 0
+  depends_on = [kubernetes_namespace.app]
 
   metadata {
     name      = "datadog-sample-app-lb"
-    namespace = kubernetes_namespace.app.metadata[0].name
+    namespace = var.app_namespace
     labels = {
       app = "datadog-sample-app"
     }
@@ -418,4 +406,257 @@ resource "kubernetes_service" "app_lb" {
       app = "datadog-sample-app"
     }
   }
+}
+
+resource "kubernetes_namespace" "datadog" {
+  count = local.deploy_datadog ? 1 : 0
+
+  metadata {
+    name = "datadog"
+  }
+}
+
+resource "kubernetes_secret" "datadog" {
+  count = local.deploy_datadog ? 1 : 0
+
+  metadata {
+    name      = "datadog-secret"
+    namespace = kubernetes_namespace.datadog[0].metadata[0].name
+  }
+  type = "Opaque"
+  data = {
+    api-key = var.datadog_api_key
+  }
+}
+
+resource "kubernetes_service_account" "datadog" {
+  count = local.deploy_datadog ? 1 : 0
+
+  metadata {
+    name      = "datadog-agent"
+    namespace = kubernetes_namespace.datadog[0].metadata[0].name
+  }
+}
+
+resource "kubernetes_cluster_role" "datadog" {
+  count = local.deploy_datadog ? 1 : 0
+
+  metadata {
+    name = "datadog-agent"
+  }
+  rule {
+    api_groups = [""]
+    resources  = ["nodes", "nodes/metrics", "nodes/proxy", "services", "events", "endpoints", "pods", "pods/proxy", "pods/metrics", "namespaces", "configmaps"]
+    verbs      = ["get", "list", "watch"]
+  }
+  rule {
+    api_groups = ["apps"]
+    resources  = ["deployments", "replicasets"]
+    verbs      = ["get", "list", "watch"]
+  }
+  rule {
+    api_groups = [""]
+    resources  = ["nodes/stats"]
+    verbs      = ["create"]
+  }
+}
+
+resource "kubernetes_cluster_role_binding" "datadog" {
+  count = local.deploy_datadog ? 1 : 0
+
+  metadata {
+    name = "datadog-agent"
+  }
+  role_ref {
+    api_group = "rbac.authorization.k8s.io"
+    kind      = "ClusterRole"
+    name      = kubernetes_cluster_role.datadog[0].metadata[0].name
+  }
+  subject {
+    kind      = "ServiceAccount"
+    name      = kubernetes_service_account.datadog[0].metadata[0].name
+    namespace = kubernetes_namespace.datadog[0].metadata[0].name
+  }
+}
+
+resource "kubernetes_daemonset" "datadog" {
+  count = local.deploy_datadog ? 1 : 0
+
+  metadata {
+    name      = "datadog-agent"
+    namespace = kubernetes_namespace.datadog[0].metadata[0].name
+  }
+  spec {
+    selector {
+      match_labels = {
+        app = "datadog-agent"
+      }
+    }
+    template {
+      metadata {
+        labels = {
+          app = "datadog-agent"
+        }
+      }
+      spec {
+        service_account_name = kubernetes_service_account.datadog[0].metadata[0].name
+        container {
+          name              = "datadog-agent"
+          image             = "gcr.io/datadoghq/agent:7"
+          image_pull_policy = "Always"
+          port {
+            container_port = 8126
+            host_port      = 8126
+            name           = "traceport"
+            protocol       = "TCP"
+          }
+          port {
+            container_port = 8125
+            host_port      = 8125
+            name           = "dogstatsdport"
+            protocol       = "UDP"
+          }
+          env {
+            name = "DD_API_KEY"
+            value_from {
+              secret_key_ref {
+                name = kubernetes_secret.datadog[0].metadata[0].name
+                key  = "api-key"
+              }
+            }
+          }
+          env {
+            name  = "DD_SITE"
+            value = var.datadog_site
+          }
+          env {
+            name  = "DD_APM_ADDITIONAL_ENDPOINTS"
+            value = "{\"http://groundcover-sensor.groundcover.svc.cluster.local:8126\": [\"groundcover-nokeyneeded\"]}"
+          }
+          env {
+            name  = "DD_ADDITIONAL_ENDPOINTS"
+            value = "{\"http://groundcover-custom-metrics.groundcover.svc.cluster.local:8429/datadog\": [\"groundcover-nokeyneeded\"]}"
+          }
+          env {
+            name  = "KUBERNETES"
+            value = "true"
+          }
+          env {
+            name  = "DD_LOGS_ENABLED"
+            value = "true"
+          }
+          env {
+            name  = "DD_LOGS_CONFIG_CONTAINER_COLLECT_ALL"
+            value = "true"
+          }
+          env {
+            name  = "DD_APM_ENABLED"
+            value = "true"
+          }
+          env {
+            name  = "DD_APM_NON_LOCAL_TRAFFIC"
+            value = "true"
+          }
+          env {
+            name  = "DD_PROCESS_AGENT_ENABLED"
+            value = "true"
+          }
+          env {
+            name  = "DD_ORCHESTRATOR_EXPLORER_ENABLED"
+            value = "true"
+          }
+          env {
+            name = "DD_KUBERNETES_KUBELET_HOST"
+            value_from {
+              field_ref {
+                field_path = "status.hostIP"
+              }
+            }
+          }
+          env {
+            name = "DD_HOSTNAME"
+            value_from {
+              field_ref {
+                field_path = "spec.nodeName"
+              }
+            }
+          }
+          volume_mount {
+            name       = "dockersocket"
+            mount_path = "/var/run/docker.sock"
+          }
+          volume_mount {
+            name       = "procdir"
+            mount_path = "/host/proc"
+            read_only  = true
+          }
+          volume_mount {
+            name       = "cgroups"
+            mount_path = "/host/sys/fs/cgroup"
+            read_only  = true
+          }
+          resources {
+            requests = {
+              memory = "256Mi"
+              cpu    = "200m"
+            }
+            limits = {
+              memory = "512Mi"
+              cpu    = "500m"
+            }
+          }
+        }
+        volume {
+          name = "dockersocket"
+          host_path {
+            path = "/var/run/docker.sock"
+          }
+        }
+        volume {
+          name = "procdir"
+          host_path {
+            path = "/proc"
+          }
+        }
+        volume {
+          name = "cgroups"
+          host_path {
+            path = "/sys/fs/cgroup"
+          }
+        }
+      }
+    }
+  }
+}
+
+resource "helm_release" "groundcover" {
+  count = var.groundcover_ingestion_key != "" ? 1 : 0
+
+  repository       = "https://helm.groundcover.com"
+  chart            = "groundcover"
+  name             = "groundcover"
+  namespace        = "groundcover"
+  create_namespace = true
+  wait             = false
+
+  values = [
+    yamlencode({
+      global = {
+        groundcover_token = var.groundcover_ingestion_key
+        backend = {
+          enabled = false
+        }
+        ingress = {
+          site = var.groundcover_site
+        }
+      }
+      clusterId = var.cluster_name
+      "custom-metrics" = {
+        enabled = true
+      }
+      vector = {
+        replicaCount = 1
+      }
+    })
+  ]
 }

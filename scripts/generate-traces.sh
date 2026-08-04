@@ -55,5 +55,5 @@ done
 
 echo ""
 echo "Done. Check your traces in Groundcover (or Datadog)."
-echo "If the app is on EKS, use port-forward first: kubectl port-forward -n datadog-sample-app svc/datadog-sample-app 8080:80"
+echo "If the app is on Kubernetes, use port-forward first: kubectl port-forward -n datadog-sample-app svc/datadog-sample-app 8080:80"
 echo "Then: ./scripts/generate-traces.sh http://localhost:8080 5"

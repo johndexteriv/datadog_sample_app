@@ -2,7 +2,7 @@
 
 The **Terraform** and **k8s** Datadog Agent in this repo are configured for **dual shipping** to the in-cluster Groundcover sensor: primary = Datadog, with traces and custom metrics also sent to `groundcover-sensor` and `groundcover-custom-metrics`. See [Groundcover: Dual Shipping](https://docs.groundcover.com/integrations/data-sources/datadog/shipping-from-the-datadog-agent#dual-shipping).
 
-**EKS (Terraform):** The Groundcover sensor is **installed by Terraform** when `groundcover_ingestion_key` is set (e.g. in `terraform/terraform.tfvars`). Run `terraform apply` to install or update the sensor. After the sensor is running, the Datadog agent will send traces to it; generate traffic (e.g. hit the app or `make generate-traces`) and check the Groundcover UI.
+**Terraform:** The Groundcover sensor is **installed by Terraform** when `groundcover_ingestion_key` is set in `terraform/common.tfvars`. Run Terraform in the selected cloud root, such as `terraform/aws`, `terraform/gcp`, or `terraform/azure`, to install or update the sensor. After the sensor is running, the Datadog agent will send traces to it; generate traffic (e.g. hit the app or `make generate-traces`) and check the Groundcover UI.
 
 **If single shipping to Groundcover isn't working** (403 errors, no traces): switching to dual shipping is a good fallback. With dual shipping, the **primary** intake is Datadog (use a real Datadog API key, so no 403), and Groundcover is an **additional** endpoint. Traces appear in both Datadog and Groundcover; the additional endpoints often accept the placeholder `"apikey"` so you don't need a Groundcover ingestion key for traces.
 
@@ -21,7 +21,7 @@ Dual shipping is configured **on the Datadog Agent**, not in the app or in Groun
 In this repo, the Datadog Agent is defined in:
 
 - **Plain Kubernetes:** `k8s/datadog-agent.yaml` (DaemonSet in `datadog` namespace).
-- **Terraform (EKS):** `terraform/datadog.tf` (DaemonSet in `datadog` namespace).
+- **Terraform:** `terraform/modules/kubernetes-app` (DaemonSet in `datadog` namespace).
 
 So you enable dual shipping to Groundcover by adding the appropriate settings to that **same** agent (env or `datadog.yaml`).
 
@@ -103,7 +103,7 @@ Then re-apply:
 kubectl apply -f k8s/datadog-agent.yaml
 ```
 
-### Terraform (`terraform/datadog.tf`)
+### Terraform (`terraform/modules/kubernetes-app`)
 
 In the `env` block of the `kubernetes_daemonset.datadog` container, add:
 
@@ -117,10 +117,10 @@ env {
 Then:
 
 ```bash
-terraform apply
+terraform -chdir=terraform/aws apply
 ```
 
-Use a variable (e.g. `var.groundcover_sensor_endpoint`) if you want to switch endpoints per environment.
+Use the selected cloud root (`terraform/aws`, `terraform/gcp`, or `terraform/azure`) when applying.
 
 ---
 
@@ -130,7 +130,7 @@ If you're currently on **single shipping** (agent sends only to Groundcover) and
 
 1. **Secret:** Set the agent secret to your **Datadog** API key (not Groundcover).  
    - k8s: `kubectl create secret generic datadog-secret -n datadog --from-literal=api-key='YOUR_DATADOG_API_KEY' --dry-run=client -o yaml | kubectl apply -f -`  
-   - Terraform: set `datadog_api_key` (or `TF_VAR_datadog_api_key`) and use it for the agent secret instead of `groundcover_ingestion_key` (you may need to add a `datadog_api_key` variable and use it in `datadog.tf` for the secret when in dual-ship mode).
+   - Terraform: set `datadog_api_key` in `terraform/common.tfvars` or use `TF_VAR_datadog_api_key`.
 
 2. **Remove single-ship overrides:** Remove or do not set `DD_APM_DD_URL` and `DD_DD_URL` so the agent uses Datadog's default intake.
 
@@ -152,4 +152,4 @@ After that, traces (and optionally metrics) go to both Datadog and Groundcover; 
 | Dual ship **logs** (if supported by Groundcover) | **Datadog Agent** – `DD_LOGS_CONFIG_ADDITIONAL_ENDPOINTS` or `logs_config.additional_endpoints`. |
 | Dual ship **metrics** (if supported by Groundcover) | **Datadog Agent** – `DD_ADDITIONAL_ENDPOINTS` or `additional_endpoints`. |
 
-In this project, the agent is defined in **`k8s/datadog-agent.yaml`** and **`terraform/datadog.tf`**, so those are the files where you add or change these settings.
+In this project, the agent is defined in **`k8s/datadog-agent.yaml`** and **`terraform/modules/kubernetes-app`**, so those are the files where you add or change these settings.

@@ -1,0 +1,15 @@
+# Copy to terraform/azure/terraform.tfvars for Azure-specific infrastructure values.
+# Copy terraform/common.tfvars.example to terraform/common.tfvars for shared
+# Datadog, groundcover, environment, and app runtime values.
+# Do not commit real local terraform.tfvars files.
+
+azure_location      = "eastus"
+resource_group_name = "datadog-sample-app-rg"
+cluster_name        = "datadog-sample-app-aks"
+acr_name            = "datadogsampleappacr"
+
+acr_sku         = "Basic"
+vnet_cidr       = "10.20.0.0/16"
+aks_subnet_cidr = "10.20.1.0/24"
+node_count      = 2
+node_vm_size    = "Standard_D2s_v5"

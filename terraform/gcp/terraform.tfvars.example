@@ -1,0 +1,15 @@
+# Copy to terraform/gcp/terraform.tfvars for GCP-specific infrastructure values.
+# Copy terraform/common.tfvars.example to terraform/common.tfvars for shared
+# Datadog, groundcover, environment, and app runtime values.
+# Do not commit real local terraform.tfvars files.
+
+project_id   = "your-gcp-project-id"
+gcp_region   = "us-central1"
+cluster_name = "datadog-sample-app-gke"
+
+repository_name   = "datadog-sample-app"
+subnet_cidr       = "10.10.0.0/20"
+release_channel   = "REGULAR"
+node_count        = 2
+node_machine_type = "e2-standard-2"
+node_disk_size_gb = 50

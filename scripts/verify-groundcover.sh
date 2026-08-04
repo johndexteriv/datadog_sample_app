@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Verify Groundcover sensor is running and can receive data from the Datadog agent.
-# Run from repo root with kubectl context set to your EKS cluster.
-set -e
+# Run from repo root with kubectl context set to your Kubernetes cluster.
+set -euo pipefail
 
 echo "=== 1. Groundcover namespace and pods ==="
-kubectl get pods -n groundcover 2>/dev/null || { echo "Namespace groundcover not found. Install the sensor (terraform apply with groundcover_ingestion_key set)."; exit 1; }
+kubectl get pods -n groundcover 2>/dev/null || { echo "Namespace groundcover not found. Install the sensor by setting groundcover_ingestion_key in terraform/common.tfvars and deploying a cloud root."; exit 1; }
 
 echo ""
 echo "=== 2. Groundcover services (sensor must exist for dual-ship) ==="
@@ -50,5 +50,5 @@ fi
 echo ""
 echo "=== 5. Next: check Groundcover UI ==="
 echo "  - Open https://app.groundcover.com (or your BYOC URL)"
-echo "  - Confirm cluster 'datadog-sample-app-eks' (or your clusterId) appears"
+echo "  - Confirm your clusterId appears"
 echo "  - Check Traces / Log Explorer for data after generating app traffic"

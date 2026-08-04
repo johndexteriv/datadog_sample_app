@@ -10,6 +10,6 @@ EXPOSE 8080
 
 # Datadog tracer and agent config via env (set in K8s/Terraform):
 # DD_AGENT_HOST, DD_TRACE_AGENT_PORT=8126, DD_SERVICE, DD_ENV, DD_VERSION
-# Agent dual-ships to Groundcover (see k8s/datadog-agent.yaml, terraform/datadog.tf)
+# Agent dual-ships to Groundcover (see k8s/datadog-agent.yaml and terraform/modules/kubernetes-app)
 ENTRYPOINT ["./server"]
 CMD []

@@ -16,16 +16,17 @@ A sample Go application instrumented with Datadog **dd-trace-go** and **DogStats
 - **Datadog APM and metrics**:
   - HTTP tracing via `dd-trace-go` chi middleware
   - Request and business metrics via `github.com/DataDog/datadog-go/v5/statsd`
-  - Kubernetes- and EKS-ready deployment with `DD_AGENT_HOST`, `DD_TRACE_AGENT_PORT`, and `DD_DOGSTATSD_PORT` set in Terraform
+  - Kubernetes-ready deployment with `DD_AGENT_HOST`, `DD_TRACE_AGENT_PORT`, and `DD_DOGSTATSD_PORT` set in the shared app layer
 
-- **Terraform for AWS EKS** – Deploy VPC, EKS cluster, Groundcover sensor, Datadog Agent (optional), and the app (see [terraform/README.md](terraform/README.md)).
+- **Cloud-agnostic Terraform layout** – Deploy AWS EKS/ECR/VPC, GCP GKE/Artifact Registry/VPC, or Azure AKS/ACR/VNet, then reuse the same Kubernetes app module for Datadog, groundcover, and the sample services (see [terraform/README.md](terraform/README.md)).
 
 ## Prerequisites
 
 - Go 1.21 or higher
 - Docker
-- (For EKS) AWS CLI and Terraform ≥ 1.5
-- (For Kubernetes) A cluster or use Terraform to create EKS
+- Terraform ≥ 1.5
+- One cloud CLI for Terraform deployments: AWS CLI, Google Cloud CLI, or Azure CLI
+- (For Kubernetes) A cluster or use Terraform to create EKS, GKE, or AKS
 - Datadog account with API key
 
 ## Getting Started
@@ -44,37 +45,35 @@ A sample Go application instrumented with Datadog **dd-trace-go** and **DogStats
 3. **(Optional) Send traces and metrics to a local Datadog Agent**  
    Start a Datadog Agent with APM and DogStatsD enabled, then run the app with `DD_AGENT_HOST=localhost`, `DD_TRACE_AGENT_PORT=8126`, and `DD_DOGSTATSD_PORT=8125`.
 
-### Option B: Deploy to AWS EKS with Terraform
+### Option B: Deploy to AWS, GCP, or Azure with Terraform
 
-1. **Set your Datadog API key**
+1. **Choose a cloud and configure variables**
    ```bash
-   cp terraform/terraform.tfvars.example terraform/terraform.tfvars
-   # Edit terraform.tfvars and set datadog_api_key
-   # Or: export TF_VAR_datadog_api_key="your-key"
+   make configure
    ```
-2. **Create EKS, VPC, ECR, and Datadog Agent**
+   This prompts for `aws`, `gcp`, or `azure`, writes shared values like `datadog_api_key`, `groundcover_ingestion_key`, `environment`, and `app_replicas` to `terraform/common.tfvars`, then writes cloud infrastructure values to the selected cloud root.
+
+   Or create the ignored files from examples manually:
    ```bash
-   cd terraform
-   terraform init
-   terraform apply
+   cp terraform/common.tfvars.example terraform/common.tfvars
+   cp terraform/aws/terraform.tfvars.example terraform/aws/terraform.tfvars
+   cp terraform/gcp/terraform.tfvars.example terraform/gcp/terraform.tfvars
+   cp terraform/azure/terraform.tfvars.example terraform/azure/terraform.tfvars
+   ```
+   Put shared values in `terraform/common.tfvars`. Put only cloud infrastructure values in the selected cloud root.
+2. **Deploy infrastructure, push the image, and deploy the app**
+   ```bash
+   make deploy-aws
+   make deploy-gcp
+   make deploy-azure
    ```
 3. **Configure kubectl**
    ```bash
-   aws eks update-kubeconfig --region <region> --name <cluster_name>
-   # Or run: terraform output -raw configure_kubectl
+   terraform -chdir=terraform/aws output -raw configure_kubeconfig_command
+   terraform -chdir=terraform/gcp output -raw configure_kubeconfig_command
+   terraform -chdir=terraform/azure output -raw configure_kubeconfig_command
    ```
-4. **Build, tag, and push the app image to ECR**
-   ```bash
-   # From repo root (replace <account> and <region> with your values)
-   aws ecr get-login-password --region <region> | docker login --username AWS --password-stdin <account>.dkr.ecr.<region>.amazonaws.com
-   docker build -t datadog-sample-app:latest .
-   docker tag datadog-sample-app:latest $(terraform -chdir=terraform output -raw ecr_repository_url):latest
-   docker push $(terraform -chdir=terraform output -raw ecr_repository_url):latest
-   ```
-5. **Deploy the app**
-   - Either set `app_image` in `terraform/terraform.tfvars` to the full ECR URL (e.g. `123456789012.dkr.ecr.us-east-1.amazonaws.com/datadog-sample-app:latest`) and run `terraform apply` again.
-   - Or apply the manifests in `k8s/` (after updating the image in `k8s/deployment.yaml` to your ECR URL).
-6. **Open the UI**
+4. **Open the UI**
    - **LoadBalancer:** `kubectl get svc -n datadog-sample-app datadog-sample-app-lb` and open the EXTERNAL hostname in a browser.
    - **Port-forward:** `kubectl port-forward -n datadog-sample-app svc/datadog-sample-app 8080:80` then open [http://localhost:8080](http://localhost:8080).
 
@@ -82,7 +81,7 @@ Full Terraform steps and variables: **[terraform/README.md](terraform/README.md)
 
 ### Option C: Use plain Kubernetes manifests
 
-If you already have a cluster (minikube, kind, or cloud), use the YAML in `k8s/`: set your Datadog API key in `k8s/datadog-agent.yaml`, then apply `k8s/datadog-agent.yaml`, `k8s/deployment.yaml`, and `k8s/service.yaml`. See [Kubernetes Deployment (plain manifests)](#kubernetes-deployment-plain-manifests) below.
+If you already have a cluster (minikube, kind, or cloud), use the YAML in `k8s/`: set your Datadog API key in `k8s/datadog-agent.yaml`, then apply `k8s/datadog-agent.yaml`, `k8s/deployment.yaml`, `k8s/microservices.yaml`, and `k8s/service.yaml`. See [Kubernetes Deployment (plain manifests)](#kubernetes-deployment-plain-manifests) below.
 
 ---
 
@@ -97,14 +96,18 @@ datadog_sample_app/
 │   ├── server/                      # Chi router, static files, middleware
 │   │   └── static/                  # Web UI (index.html, css/, js/)
 │   └── store/                       # In-memory store
-├── terraform/                       # AWS EKS + Datadog + app
-│   ├── main.tf, variables.tf, outputs.tf
-│   ├── ecr.tf, kubernetes.tf, datadog.tf
+├── app/                             # Shared Kubernetes app layer notes
+├── terraform/
+│   ├── aws/                         # EKS, ECR, VPC
+│   ├── gcp/                         # GKE, Artifact Registry, VPC
+│   ├── azure/                       # AKS, ACR, VNet
+│   ├── modules/kubernetes-app/      # Shared app, microservices, Datadog, groundcover
 │   └── README.md
 ├── k8s/                             # Plain Kubernetes manifests
 │   ├── namespace.yaml
 │   ├── deployment.yaml
 │   ├── service.yaml
+│   ├── microservices.yaml                 # Catalog/inventory/payment/shipping services
 │   └── datadog-agent.yaml           # Agent with dual-ship to Groundcover
 ├── Dockerfile
 ├── go.mod
@@ -209,20 +212,99 @@ docker run -p 8080:8080 \
   datadog-sample-app:latest
 ```
 
-## Deploy to AWS EKS (Terraform)
+## Deploy to Managed Kubernetes (Terraform)
 
-Use Terraform to provision an EKS cluster, ECR repository, Datadog Agent, and (optionally) the app.
+Use Terraform to provision cloud-specific infrastructure, then deploy the shared Kubernetes app layer.
 
-1. **Prerequisites:** AWS CLI configured, Terraform >= 1.5, Datadog API key.
-2. **Configure:** Copy `terraform/terraform.tfvars.example` to `terraform/terraform.tfvars` and set `datadog_api_key` (or `export TF_VAR_datadog_api_key`).
-3. **Apply:** `cd terraform && terraform init && terraform apply`
-4. **Build & push image:** Build the Docker image, tag it with the ECR URL from `terraform output ecr_repository_url`, and push.
-5. **Deploy app:** Set `app_image` in `terraform.tfvars` to the full ECR image URL and run `terraform apply` again, or deploy with `k8s/` manifests (update image in `k8s/deployment.yaml`).
-6. **Access UI:** `kubectl get svc -n datadog-sample-app datadog-sample-app-lb` for LoadBalancer hostname, or `kubectl port-forward -n datadog-sample-app svc/datadog-sample-app 8080:80` and open `http://localhost:8080`.
+1. **AWS:** `make deploy-aws` creates EKS, ECR, VPC, pushes the app image, and deploys the shared app layer.
+2. **GCP:** `make deploy-gcp` creates GKE, Artifact Registry, VPC, pushes the app image, and deploys the shared app layer.
+3. **Azure:** `make deploy-azure` creates AKS, ACR, VNet, pushes the app image, and deploys the shared app layer.
+4. **Access UI:** `kubectl get svc -n datadog-sample-app datadog-sample-app-lb` for LoadBalancer hostname, or `kubectl port-forward -n datadog-sample-app svc/datadog-sample-app 8080:80` and open `http://localhost:8080`.
 
 See **[terraform/README.md](terraform/README.md)** for full steps and variable reference.
 
 ---
+
+## Makefile Deployment and Teardown Targets
+
+Run these from the repository root. If you authenticate to AWS with SAML, wrap AWS/Terraform targets with `saml2aws exec --`, for example `saml2aws exec -- make deploy-aws`.
+
+### Local App and Image Targets
+
+```bash
+# Build the Go binary locally
+make build
+
+# Run the app locally without a Datadog Agent
+make run
+
+# Run locally and send traces/metrics to a local Datadog Agent
+make run-datadog
+
+# Build the local Docker image
+make docker-build
+
+# Run the local Docker image
+make docker-run
+
+# Remove local build artifacts
+make clean
+```
+
+### Existing Kubernetes Cluster Targets
+
+```bash
+# Apply Datadog Agent, namespace, frontend, microservices, and frontend service
+make deploy
+
+# Port-forward the frontend service to localhost:8080
+make port-forward
+
+# Generate sample API traffic against localhost:8080
+make generate-traces
+
+# Run basic local API checks
+make test
+
+# Verify the groundcover sensor and Datadog Agent connectivity
+make verify-groundcover
+```
+
+`make deploy` uses the plain manifests and is intended for an existing cluster. It applies the frontend plus the catalog, inventory, payment, and shipping services.
+
+### Terraform Cloud Targets
+
+```bash
+# Create cloud infra, optional observability components, build/push image, and deploy the app
+make deploy-aws
+make deploy-gcp
+make deploy-azure
+
+# Rebuild/push the app image and re-apply the app when cluster/registry already exist
+make deploy-aws-app
+make deploy-gcp-app
+make deploy-azure-app
+
+# Backward-compatible EKS aliases
+make deploy-eks
+make deploy-eks-app
+```
+
+Use the app-only targets when a previous full deploy was interrupted after cluster/registry creation or when you only need to roll out application code changes.
+
+### Destroy Targets
+
+```bash
+# Destroy Terraform-managed cloud infrastructure and shared Kubernetes resources
+make teardown-aws
+make teardown-gcp
+make teardown-azure
+
+# Backward-compatible EKS alias
+make teardown-eks
+```
+
+Do not delete Terraform state before running a teardown target. Terraform needs state to know which cloud and Kubernetes resources to destroy.
 
 ## Kubernetes Deployment (plain manifests)
 
@@ -262,6 +344,7 @@ docker push your-registry/datadog-sample-app:latest
 # Deploy the application
 kubectl apply -f k8s/deployment.yaml
 kubectl apply -f k8s/service.yaml
+kubectl apply -f k8s/microservices.yaml
 
 # Verify deployment
 kubectl get deployments
@@ -316,9 +399,25 @@ The Datadog Agent is configured to:
 - Collect logs from all containers
 - Monitor Kubernetes cluster
 
+Terraform uses the following key-driven behavior:
+
+```text
+datadog_api_key set              -> Datadog Agent deploys
+datadog_api_key empty            -> Datadog Agent is skipped
+groundcover_ingestion_key set    -> groundcover Helm release deploys
+groundcover_ingestion_key empty  -> groundcover is skipped
+```
+
+The Datadog Agent is configured for dual-shipping to groundcover with these additional endpoints:
+
+```text
+DD_APM_ADDITIONAL_ENDPOINTS -> groundcover-sensor:8126
+DD_ADDITIONAL_ENDPOINTS     -> groundcover-custom-metrics:8429/datadog
+```
+
 ### Dual shipping to Groundcover
 
-To send the same traces (and optionally logs/metrics) from the Datadog Agent to **Groundcover** as well as Datadog, configure the **agent’s** additional endpoints (dual shipping) on the Datadog Agent, not in the app. In this repo the agent is defined in `k8s/datadog-agent.yaml` and `terraform/datadog.tf`. The agent uses `DD_APM_ADDITIONAL_ENDPOINTS` and `DD_ADDITIONAL_ENDPOINTS` with `groundcover-nokeyneeded` per Groundcover docs. **Checklist:** (1) Set the agent secret to your **Datadog** API key (not a placeholder). (2) Run `make push-ecr` so the sample app runs on EKS. (3) Apply agent and restart: `kubectl apply -f k8s/datadog-agent.yaml && kubectl rollout restart daemonset/datadog-agent -n datadog`. (4) Generate traffic (e.g. `make port-forward` then open http://localhost:8080). See **[docs/DUAL_SHIPPING_GROUNDCOVER.md](docs/DUAL_SHIPPING_GROUNDCOVER.md)** for more.
+To send the same traces and metrics from the Datadog Agent to **Groundcover** as well as Datadog, configure the agent’s additional endpoints on the Datadog Agent, not in the app. In this repo the agent is defined in `k8s/datadog-agent.yaml` for plain Kubernetes and `terraform/modules/kubernetes-app` for Terraform deployments. The agent uses `DD_APM_ADDITIONAL_ENDPOINTS` and `DD_ADDITIONAL_ENDPOINTS` with `groundcover-nokeyneeded` per Groundcover docs. **Checklist:** (1) Set `datadog_api_key` in `terraform/common.tfvars` for Terraform or create the `datadog-secret` for plain Kubernetes. (2) Set `groundcover_ingestion_key` in `terraform/common.tfvars` if Terraform should install groundcover. (3) Deploy with `make deploy-aws`, `make deploy-gcp`, `make deploy-azure`, or `make deploy` for an existing cluster. (4) Generate traffic with `make generate-traces` after port-forwarding.
 
 ### Viewing Data in Datadog
 
@@ -362,10 +461,10 @@ kubectl exec -n datadog -it <agent-pod-name> -- agent status
 
 When the agent is configured for **single shipping to Groundcover** (DD_APM_DD_URL / DD_DD_URL point to Groundcover), a **403 "API Key invalid"** usually means one of:
 
-1. **Groundcover sensor not installed** – The agent sends to `groundcover-sensor` and `groundcover-custom-metrics` in the cluster. If those services don’t exist, the agent may hit Datadog’s default intake and get 403 for the placeholder key. **Fix (EKS/Terraform):** Set `groundcover_ingestion_key` in `terraform/terraform.tfvars` and run `terraform apply`; Terraform will install the Groundcover Helm chart. Then restart the agent: `kubectl rollout restart daemonset/datadog-agent -n datadog`, generate traffic, and check the Groundcover UI. For non-Terraform clusters, see [helm/groundcover-sensor/README.md](helm/groundcover-sensor/README.md) and [Groundcover: Shipping from the DataDog Agent](https://docs.groundcover.com/integrations/data-sources/datadog/shipping-from-the-datadog-agent).
+1. **Groundcover sensor not installed** – The agent sends to `groundcover-sensor` and `groundcover-custom-metrics` in the cluster. If those services don’t exist, the agent may hit Datadog’s default intake and get 403 for the placeholder key. **Fix (Terraform):** Set `groundcover_ingestion_key` in `terraform/common.tfvars` and run Terraform from the selected cloud root; Terraform will install the Groundcover Helm chart. Then restart the agent: `kubectl rollout restart daemonset/datadog-agent -n datadog`, generate traffic, and check the Groundcover UI. For non-Terraform clusters, see [helm/groundcover-sensor/README.md](helm/groundcover-sensor/README.md) and [Groundcover: Shipping from the DataDog Agent](https://docs.groundcover.com/integrations/data-sources/datadog/shipping-from-the-datadog-agent).
 
 2. **Custom-metrics endpoint rejecting the placeholder key** – Some setups require a real Groundcover ingestion key for the metrics endpoint. **Fix:** Create a **Third Party** [ingestion key](https://docs.groundcover.com/use-groundcover/remote-access-and-apis/ingestion-keys) in Groundcover (Settings → Access → Ingestion Keys; type = Third Party for Datadog agent), then set it in the agent secret:
-   - **Terraform:** `export TF_VAR_groundcover_ingestion_key="gcik_..."` and run `terraform apply` (the secret uses this when set).
+   - **Terraform:** `export TF_VAR_groundcover_ingestion_key="gcik_..."` and run `terraform apply` in `terraform/aws`, `terraform/gcp`, or `terraform/azure`.
    - **k8s:** `kubectl create secret generic datadog-secret -n datadog --from-literal=api-key='gcik_...' --dry-run=client -o yaml | kubectl apply -f -`
 
 3. **Verify connectivity from the agent to Groundcover:** From a Datadog agent pod: `kubectl exec -n datadog -it <agent-pod> -- wget -qO- http://groundcover-sensor.groundcover.svc.cluster.local:8126/info` (or check that the `groundcover` namespace and `groundcover-sensor` service exist: `kubectl get svc -n groundcover`).
