@@ -1,6 +1,7 @@
 .PHONY: help configure init-config build run run-datadog docker-build docker-run deploy clean test port-forward deploy-aws deploy-gcp deploy-azure deploy-aws-app deploy-gcp-app deploy-azure-app deploy-eks deploy-eks-app teardown-aws teardown-gcp teardown-azure teardown-eks init-aws init-gcp init-azure plan-aws plan-gcp plan-azure outputs-aws outputs-gcp outputs-azure kubeconfig-aws kubeconfig-gcp kubeconfig-azure fmt-terraform validate-terraform generate-traces verify-groundcover
 
 TF_COMMON_ARGS = $(shell [ -f terraform/common.tfvars ] && printf '%s' "-var-file=../common.tfvars")
+TF_FORMAT_FILES = $(shell git ls-files 'terraform/**/*.tf'; git ls-files --others --exclude-standard 'terraform/**/*.tf')
 
 help:
 	@echo "Local targets:"
@@ -10,6 +11,7 @@ help:
 	@echo "Config:"
 	@echo "  make configure          # interactively create ignored tfvars files"
 	@echo "  make init-config        # create ignored tfvars files from examples if missing"
+	@echo "  or copy terraform/<cloud>/terraform.tfvars.full.example to terraform/<cloud>/terraform.tfvars"
 	@echo ""
 	@echo "AWS:"
 	@echo "  make deploy-aws | deploy-aws-app | teardown-aws"
@@ -167,7 +169,7 @@ kubeconfig-azure:
 	terraform -chdir=terraform/azure output -raw configure_kubeconfig_command
 
 fmt-terraform:
-	terraform -chdir=terraform fmt -recursive
+	terraform fmt $(TF_FORMAT_FILES)
 
 validate-terraform:
 	terraform -chdir=terraform/aws init -backend=false -input=false
@@ -177,10 +179,12 @@ validate-terraform:
 	terraform -chdir=terraform/azure init -backend=false -input=false
 	terraform -chdir=terraform/azure validate
 
-# Generate traces by hitting APIs (BASE_URL default: http://localhost:8080, LOOPS default: 5)
-# Kubernetes: make port-forward (in another terminal), then make generate-traces
+# Generate traces by hitting APIs.
+# Examples:
+#   make generate-traces
+#   BASE_URL=http://your-load-balancer-hostname LOOPS=10 make generate-traces
 generate-traces:
-	bash scripts/generate-traces.sh http://localhost:8080 5
+	bash scripts/generate-traces.sh "$${BASE_URL:-http://localhost:8080}" "$${LOOPS:-5}"
 
 # Verify Groundcover sensor is running and agent can reach it (requires kubectl context)
 verify-groundcover:

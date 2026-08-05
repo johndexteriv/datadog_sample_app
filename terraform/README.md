@@ -42,6 +42,23 @@ make configure
 
 It asks which cloud to configure, prompts for shared Datadog/groundcover/app values, and writes ignored local tfvars files.
 
+Or use one standalone cloud var file:
+
+```bash
+cp terraform/aws/terraform.tfvars.full.example terraform/aws/terraform.tfvars
+# Edit terraform/aws/terraform.tfvars, then run:
+make deploy-aws
+```
+
+GCP and Azure have matching standalone examples:
+
+```bash
+cp terraform/gcp/terraform.tfvars.full.example terraform/gcp/terraform.tfvars
+cp terraform/azure/terraform.tfvars.full.example terraform/azure/terraform.tfvars
+```
+
+When the selected cloud root's `terraform.tfvars` contains shared values such as `datadog_api_key`, the deploy scripts skip `terraform/common.tfvars`.
+
 Or copy the shared example for cloud-agnostic runtime and observability values:
 
 ```bash

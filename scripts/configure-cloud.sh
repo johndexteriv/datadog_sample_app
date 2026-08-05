@@ -23,7 +23,7 @@ prompt_secret() {
   local value
 
   read -r -s -p "$label (leave empty to skip): " value
-  echo ""
+  echo "" >&2
   printf '%s' "$value"
 }
 

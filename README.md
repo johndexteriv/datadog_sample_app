@@ -53,7 +53,15 @@ A sample Go application instrumented with Datadog **dd-trace-go** and **DogStats
    ```
    This prompts for `aws`, `gcp`, or `azure`, writes shared values like `datadog_api_key`, `groundcover_ingestion_key`, `environment`, and `app_replicas` to `terraform/common.tfvars`, then writes cloud infrastructure values to the selected cloud root.
 
-   Or create the ignored files from examples manually:
+   Or use one standalone cloud var file:
+   ```bash
+   cp terraform/aws/terraform.tfvars.full.example terraform/aws/terraform.tfvars
+   # Edit terraform/aws/terraform.tfvars, then run: make deploy-aws
+   ```
+   GCP and Azure have matching files at `terraform/gcp/terraform.tfvars.full.example` and `terraform/azure/terraform.tfvars.full.example`.
+   If the selected cloud root's `terraform.tfvars` contains shared values such as `datadog_api_key`, the deploy scripts skip `terraform/common.tfvars`.
+
+   Or split shared and cloud-specific values manually:
    ```bash
    cp terraform/common.tfvars.example terraform/common.tfvars
    cp terraform/aws/terraform.tfvars.example terraform/aws/terraform.tfvars
@@ -263,6 +271,9 @@ make port-forward
 # Generate sample API traffic against localhost:8080
 make generate-traces
 
+# Generate traces against a deployed LoadBalancer
+BASE_URL=http://your-load-balancer-hostname LOOPS=10 make generate-traces
+
 # Run basic local API checks
 make test
 
@@ -417,7 +428,7 @@ DD_ADDITIONAL_ENDPOINTS     -> groundcover-custom-metrics:8429/datadog
 
 ### Dual shipping to Groundcover
 
-To send the same traces and metrics from the Datadog Agent to **Groundcover** as well as Datadog, configure the agent’s additional endpoints on the Datadog Agent, not in the app. In this repo the agent is defined in `k8s/datadog-agent.yaml` for plain Kubernetes and `terraform/modules/kubernetes-app` for Terraform deployments. The agent uses `DD_APM_ADDITIONAL_ENDPOINTS` and `DD_ADDITIONAL_ENDPOINTS` with `groundcover-nokeyneeded` per Groundcover docs. **Checklist:** (1) Set `datadog_api_key` in `terraform/common.tfvars` for Terraform or create the `datadog-secret` for plain Kubernetes. (2) Set `groundcover_ingestion_key` in `terraform/common.tfvars` if Terraform should install groundcover. (3) Deploy with `make deploy-aws`, `make deploy-gcp`, `make deploy-azure`, or `make deploy` for an existing cluster. (4) Generate traffic with `make generate-traces` after port-forwarding.
+To send the same traces and metrics from the Datadog Agent to **Groundcover** as well as Datadog, configure the agent’s additional endpoints on the Datadog Agent, not in the app. In this repo the agent is defined in `k8s/datadog-agent.yaml` for plain Kubernetes and `terraform/modules/kubernetes-app` for Terraform deployments. The agent uses `DD_APM_ADDITIONAL_ENDPOINTS` and `DD_ADDITIONAL_ENDPOINTS` with `groundcover-nokeyneeded` per Groundcover docs. **Checklist:** (1) Set `datadog_api_key` in `terraform/common.tfvars` for Terraform or create the `datadog-secret` for plain Kubernetes. (2) Set `groundcover_ingestion_key` in `terraform/common.tfvars` if Terraform should install groundcover. (3) Deploy with `make deploy-aws`, `make deploy-gcp`, `make deploy-azure`, or `make deploy` for an existing cluster. (4) Generate traffic with `make generate-traces` locally or `BASE_URL=http://your-load-balancer-hostname make generate-traces` for a deployed LoadBalancer.
 
 ### Viewing Data in Datadog
 
