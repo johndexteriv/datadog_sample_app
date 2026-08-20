@@ -228,7 +228,7 @@ spec:
         - name: APP_ROLE
           value: "shipping"
         - name: DOWNSTREAM_URL
-          value: ""
+          value: "http://datadog-sample-ai.datadog-sample-app.svc.cluster.local"
         - name: DD_SERVICE
           value: "datadog-sample-shipping"
         - name: DD_AGENT_HOST
@@ -261,3 +261,80 @@ spec:
     name: http
   selector:
     app: datadog-sample-shipping
+---
+# Terminal hop. Makes the mock GenAI call so groundcover AI Observability has data.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: datadog-sample-ai
+  namespace: datadog-sample-app
+  labels:
+    app: datadog-sample-ai
+    role: ai
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: datadog-sample-ai
+  template:
+    metadata:
+      labels:
+        app: datadog-sample-ai
+        role: ai
+      annotations:
+        ad.datadoghq.com/datadog-sample-app.logs: '[{"source":"go","service":"datadog-sample-ai"}]'
+    spec:
+      containers:
+      - name: datadog-sample-app
+        image: datadog-sample-app:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8080
+          name: http
+        env:
+        - name: APP_ROLE
+          value: "ai"
+        - name: DOWNSTREAM_URL
+          value: ""
+        - name: DD_SERVICE
+          value: "datadog-sample-ai"
+        - name: GENAI_ENABLED
+          value: "true"
+        # Real OpenAI host is required (eBPF GenAI detection is hostname-gated), but the
+        # key below is deliberately invalid so every call 401s and nothing is billed.
+        - name: GENAI_URL
+          value: "https://api.openai.com/v1/chat/completions"
+        - name: GENAI_MODEL
+          value: "gpt-4o-mini,gpt-4o,gpt-4-turbo"
+        - name: GENAI_API_KEY
+          value: "sk-fake-not-a-real-key"
+        - name: DD_AGENT_HOST
+          valueFrom:
+            fieldRef:
+              fieldPath: status.hostIP
+        - name: DD_TRACE_AGENT_PORT
+          value: "8126"
+        - name: DD_DOGSTATSD_PORT
+          value: "8125"
+        - name: DD_ENV
+          value: "production"
+        - name: DD_VERSION
+          value: "1.0.0"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: datadog-sample-ai
+  namespace: datadog-sample-app
+  labels:
+    app: datadog-sample-ai
+    role: ai
+spec:
+  type: ClusterIP
+  ports:
+  - port: 80
+    targetPort: 8080
+    protocol: TCP
+    name: http
+  selector:
+    app: datadog-sample-ai

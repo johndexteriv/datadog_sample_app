@@ -54,7 +54,7 @@ run-datadog: build
 
 # Build Docker image (build binary on host for linux/amd64, then copy into image)
 docker-build:
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o server . && docker build -t datadog-sample-app:latest . && rm -f server
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-w" -o server . && docker build -t datadog-sample-app:latest . && rm -f server
 
 # Run Docker container
 docker-run:

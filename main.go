@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/DataDog/datadog-go/v5/statsd"
+	"github.com/datadog/sample-app-go/internal/genai"
 	"github.com/datadog/sample-app-go/internal/handlers"
 	"github.com/datadog/sample-app-go/internal/server"
 	"github.com/datadog/sample-app-go/internal/store"
@@ -41,13 +42,26 @@ func main() {
 		defer statsdClient.Close()
 	}
 
+	// Mock GenAI calls are enabled per-role, so only the "ai" service makes the outbound
+	// provider call.
+	var genaiClient *genai.Client
+	if getEnv("GENAI_ENABLED", "false") == "true" {
+		genaiClient = genai.New(
+			getEnv("GENAI_URL", genai.DefaultURL),
+			getEnv("GENAI_MODEL", genai.DefaultModels),
+			getEnv("GENAI_API_KEY", "sk-fake-not-a-real-key"),
+		)
+		slog.Info("mock GenAI calls enabled", "url", genaiClient.URL, "models", genaiClient.Models)
+	}
+
 	st := store.New()
-	h := handlers.New(
-		st,
-		statsdClient,
-		getEnv("APP_ROLE", "frontend"),
-		getEnv("DOWNSTREAM_URL", ""),
-	)
+	h := handlers.New(handlers.Config{
+		Store:         st,
+		Statsd:        statsdClient,
+		Role:          getEnv("APP_ROLE", "frontend"),
+		DownstreamURL: getEnv("DOWNSTREAM_URL", ""),
+		GenAI:         genaiClient,
+	})
 	srv := server.New(h, serviceName, statsdClient)
 
 	port := getEnv("PORT", "8080")

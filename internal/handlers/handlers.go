@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/DataDog/datadog-go/v5/statsd"
+	"github.com/datadog/sample-app-go/internal/genai"
 	"github.com/datadog/sample-app-go/internal/models"
 	"github.com/datadog/sample-app-go/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -27,7 +28,9 @@ type Handlers struct {
 	Role          string
 	DownstreamURL string
 	HTTPClient    *http.Client
-	Counter       int64
+	// GenAI is non-nil only for the role that makes mock LLM calls (the "ai" role).
+	GenAI   *genai.Client
+	Counter int64
 }
 
 type chainPayload struct {
@@ -42,12 +45,23 @@ type chainResult struct {
 	Downstream *chainResult `json:"downstream,omitempty"`
 }
 
-func New(store *store.Store, statsdClient *statsd.Client, role string, downstreamURL string) *Handlers {
+// Config carries everything Handlers needs, so adding a dependency does not grow a
+// positional argument list.
+type Config struct {
+	Store         *store.Store
+	Statsd        *statsd.Client
+	Role          string
+	DownstreamURL string
+	GenAI         *genai.Client
+}
+
+func New(cfg Config) *Handlers {
 	return &Handlers{
-		Store:         store,
-		Statsd:        statsdClient,
-		Role:          role,
-		DownstreamURL: strings.TrimRight(downstreamURL, "/"),
+		Store:         cfg.Store,
+		Statsd:        cfg.Statsd,
+		Role:          cfg.Role,
+		DownstreamURL: strings.TrimRight(cfg.DownstreamURL, "/"),
+		GenAI:         cfg.GenAI,
 		HTTPClient: httptrace.WrapClient(&http.Client{
 			Timeout: 3 * time.Second,
 		}),
@@ -143,6 +157,9 @@ func (h *Handlers) GetProducts(w http.ResponseWriter, r *http.Request) {
 	h.incr("products.requests", []string{"operation:list"})
 	slog.Info("Fetching all products")
 	products := h.Store.GetAllProducts()
+	for _, p := range products {
+		h.gauge("products.stock_level", float64(p.Stock), []string{"product:" + p.Name})
+	}
 	writeJSON(w, products)
 }
 
@@ -207,6 +224,7 @@ func (h *Handlers) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	slog.Info("Creating new order", "userId", o.UserID)
 	created := h.Store.CreateOrder(&o)
+	h.histogram("orders.value", created.TotalAmount, []string{"status:" + created.Status})
 	w.WriteHeader(http.StatusCreated)
 	writeJSON(w, created)
 }
@@ -266,6 +284,8 @@ func (h *Handlers) processChain(ctx context.Context, payload chainPayload) (chai
 	// Add small, visible work per service so the distributed trace has useful timing.
 	time.Sleep(time.Duration(20+rand.Intn(40)) * time.Millisecond)
 
+	h.callGenAI(ctx, span, payload.OrderID)
+
 	result := chainResult{
 		OrderID: payload.OrderID,
 		Service: h.Role,
@@ -280,12 +300,47 @@ func (h *Handlers) processChain(ctx context.Context, payload chainPayload) (chai
 	if err != nil {
 		span.SetTag("error", err)
 		setSpanStatusCode(span, http.StatusBadGateway)
+		h.incr("checkout.errors", []string{"role:" + h.Role})
 		return result, err
 	}
 	result.Downstream = &downstream
 	result.Hops = downstream.Hops
 	setSpanStatusCode(span, http.StatusOK)
 	return result, nil
+}
+
+// callGenAI issues the mock LLM call on the role configured for it, tagging the enclosing
+// chain span and emitting DogStatsD metrics. It is a no-op elsewhere, and never fails the
+// chain: the LLM is treated as a best-effort enrichment.
+func (h *Handlers) callGenAI(ctx context.Context, span tracer.Span, orderID string) {
+	if h.GenAI == nil {
+		return
+	}
+
+	res := h.GenAI.Summarize(ctx, orderID)
+
+	// Deliberately not gen_ai.* tags: those belong on the dedicated "chat <model>" child
+	// span, and setting them here would make groundcover classify this chain span as a
+	// GenAI call in its own right.
+	span.SetTag("llm.model", res.Model)
+	span.SetTag("llm.tokens.input", res.InputTokens)
+	span.SetTag("llm.tokens.output", res.OutputTokens)
+	span.SetTag("llm.status", res.Status)
+
+	tags := []string{"model:" + res.Model, "status:" + res.Status, "role:" + h.Role}
+	h.incr("genai.calls", tags)
+	h.histogram("genai.tokens.input", float64(res.InputTokens), tags)
+	h.histogram("genai.tokens.output", float64(res.OutputTokens), tags)
+	h.histogram("genai.latency_ms", float64(res.Latency.Milliseconds()), tags)
+
+	slog.Info("mock LLM call complete",
+		"model", res.Model,
+		"status", res.Status,
+		"provider_status", res.ProviderCode,
+		"input_tokens", res.InputTokens,
+		"output_tokens", res.OutputTokens,
+		"latency_ms", res.Latency.Milliseconds(),
+	)
 }
 
 func (h *Handlers) callDownstream(ctx context.Context, payload chainPayload) (chainResult, error) {
@@ -372,6 +427,13 @@ func (h *Handlers) gauge(name string, value float64, tags []string) {
 		return
 	}
 	h.Statsd.Gauge(name, value, tags, 1)
+}
+
+func (h *Handlers) histogram(name string, value float64, tags []string) {
+	if h.Statsd == nil {
+		return
+	}
+	h.Statsd.Histogram(name, value, tags, 1)
 }
 
 func setSpanStatusCode(span tracer.Span, statusCode int) {

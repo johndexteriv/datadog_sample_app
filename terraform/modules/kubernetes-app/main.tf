@@ -2,32 +2,56 @@ locals {
   deploy_app     = var.app_image != ""
   deploy_datadog = var.datadog_api_key != ""
 
+  # Every value here must carry the same set of keys: Terraform unifies map value types and
+  # errors out on heterogeneous objects. Hence genai_* on all entries, not just "ai".
   downstream_services = {
     catalog = {
       name           = "datadog-sample-catalog"
       role           = "catalog"
       dd_service     = "datadog-sample-catalog"
       downstream_url = "http://datadog-sample-inventory.${var.app_namespace}.svc.cluster.local"
+      genai_enabled  = "false"
     }
     inventory = {
       name           = "datadog-sample-inventory"
       role           = "inventory"
       dd_service     = "datadog-sample-inventory"
       downstream_url = "http://datadog-sample-payment.${var.app_namespace}.svc.cluster.local"
+      genai_enabled  = "false"
     }
     payment = {
       name           = "datadog-sample-payment"
       role           = "payment"
       dd_service     = "datadog-sample-payment"
       downstream_url = "http://datadog-sample-shipping.${var.app_namespace}.svc.cluster.local"
+      genai_enabled  = "false"
     }
     shipping = {
       name           = "datadog-sample-shipping"
       role           = "shipping"
       dd_service     = "datadog-sample-shipping"
+      downstream_url = "http://datadog-sample-ai.${var.app_namespace}.svc.cluster.local"
+      genai_enabled  = "false"
+    }
+    # Terminal hop. Makes the mock LLM call so groundcover AI Observability has data.
+    ai = {
+      name           = "datadog-sample-ai"
+      role           = "ai"
+      dd_service     = "datadog-sample-ai"
       downstream_url = ""
+      genai_enabled  = "true"
     }
   }
+
+  # Real provider host is required: groundcover's eBPF GenAI detection is hostname-gated,
+  # so a self-hosted mock would only ever register as a plain HTTP span. The key is
+  # deliberately bogus, so every call 401s and nothing is ever billed.
+  # The gen_ai span itself rides the Datadog Agent's existing dual-ship to the sensor
+  # (DD_APM_ADDITIONAL_ENDPOINTS below), so no OTLP endpoint is needed here: the sensor
+  # accepts direct OTLP on :4318 with a 200 but silently drops those spans.
+  genai_url     = "https://api.openai.com/v1/chat/completions"
+  genai_models  = "gpt-4o-mini,gpt-4o,gpt-4-turbo"
+  genai_api_key = "sk-fake-not-a-real-key"
 }
 
 resource "kubernetes_namespace" "app" {
@@ -267,6 +291,24 @@ resource "kubernetes_deployment" "microservice" {
             value = each.value.downstream_url
           }
           env {
+            name  = "GENAI_ENABLED"
+            value = each.value.genai_enabled
+          }
+          env {
+            name  = "GENAI_URL"
+            value = local.genai_url
+          }
+          env {
+            name  = "GENAI_MODEL"
+            value = local.genai_models
+          }
+          # Intentionally an invalid key: the call must reach the real OpenAI host to be
+          # classified as gen_ai, but must never actually succeed or cost anything.
+          env {
+            name  = "GENAI_API_KEY"
+            value = local.genai_api_key
+          }
+          env {
             name  = "DD_ENV"
             value = var.environment
           }
@@ -500,6 +542,8 @@ resource "kubernetes_daemonset" "datadog" {
       }
       spec {
         service_account_name = kubernetes_service_account.datadog[0].metadata[0].name
+        host_network         = true
+        dns_policy           = "ClusterFirstWithHostNet"
         container {
           name              = "datadog-agent"
           image             = "gcr.io/datadoghq/agent:7"
@@ -555,6 +599,10 @@ resource "kubernetes_daemonset" "datadog" {
           }
           env {
             name  = "DD_APM_NON_LOCAL_TRAFFIC"
+            value = "true"
+          }
+          env {
+            name  = "DD_DOGSTATSD_NON_LOCAL_TRAFFIC"
             value = "true"
           }
           env {
@@ -656,6 +704,34 @@ resource "helm_release" "groundcover" {
       }
       vector = {
         replicaCount = 1
+      }
+      # Must be agent.sensor, not a top-level sensor key: the chart builds the sensor
+      # config from .Values.agent.sensor (templates/agent/config/sensor/config.yaml).
+      # A top-level "sensor" block is silently ignored.
+      agent = {
+        sensor = {
+          # Every mock LLM call is seen twice: once by eBPF (real 401 to api.openai.com, so
+          # no token counts) and once as the app's own Datadog span (synthetic tokens and
+          # cost). Drop the eBPF copy so the AI Observability view shows one span per call,
+          # and specifically keeps the copy that carries usage and cost.
+          #
+          # source is matched case-insensitively on purpose: the docs describe the value as
+          # "ebpf" while query results render it as "eBPF".
+          tracesStaticOttlRules = [
+            {
+              ruleName               = "drop_ebpf_genai_spans"
+              conditionLogicOperator = "and"
+              conditions = [
+                "IsMatch(source, \"(?i)^ebpf$\")",
+                "protocol_type == \"gen_ai\"",
+              ]
+              statements = [
+                "set(drop, true)",
+              ]
+              statementsErrorMode = "ignore"
+            },
+          ]
+        }
       }
     })
   ]

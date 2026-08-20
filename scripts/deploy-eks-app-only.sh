@@ -16,7 +16,11 @@ echo "==> Docker login to ECR"
 aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "${REGISTRY_URL%%/*}"
 
 echo "==> Build Go binary for linux/amd64"
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o server .
+# -w only, never -s: groundcover's eBPF sensor attaches uprobes to Go's statically
+# linked crypto/tls and needs the symbol table. -s drops it entirely (verified: 0 of 3
+# crypto/tls.(*Conn).Write symbols survive), silently disabling TLS capture so the
+# outbound GenAI calls go unseen. -w drops only DWARF, which uprobes do not need.
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-w" -o server .
 
 echo "==> Build and push app image (linux/amd64 for EKS)"
 docker build --platform linux/amd64 -t "$REGISTRY_URL:latest" "$REPO_ROOT"

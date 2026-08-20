@@ -14,7 +14,6 @@ LOOPS="${2:-${LOOPS:-5}}"
 BASE_URL="${BASE_URL%/}"
 
 ENDPOINTS=(
-  "/api/health"
   "/api/users"
   "/api/products"
   "/api/orders"
