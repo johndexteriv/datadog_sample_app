@@ -1,0 +1,182 @@
+{{- include "app.validateChain" . -}}
+{{- $root := . -}}
+{{- range .Values.services }}
+{{- $name := include "app.componentName" (dict "root" $root "name" .name) }}
+{{- $replicas := .replicas | default $root.Values.defaultReplicas }}
+{{- with (index $root.Values.replicaOverrides .name) }}{{ $replicas = . }}{{ end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "app.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ .role }}
+    app: {{ $name }}
+    role: {{ .role }}
+spec:
+  replicas: {{ $replicas }}
+  selector:
+    matchLabels:
+      app: {{ $name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "app.name" $root }}
+        app.kubernetes.io/instance: {{ $root.Release.Name }}
+        app.kubernetes.io/component: {{ .role }}
+        app: {{ $name }}
+        role: {{ .role }}
+        {{- with $root.Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        # Key must match the container name or the Agent collects no logs from this pod.
+        ad.datadoghq.com/{{ $root.Values.containerName }}.logs: '[{"source":"go","service":"{{ .ddService }}"}]'
+        {{- with $root.Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "app.serviceAccountName" $root }}
+      {{- with $root.Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $root.Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: {{ $root.Values.containerName }}
+          image: {{ include "app.image" $root }}
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          {{- with $root.Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: APP_ROLE
+              value: {{ .role | quote }}
+            - name: DOWNSTREAM_URL
+              value: {{ include "app.downstreamURL" (dict "root" $root "name" .downstream) | quote }}
+            - name: DD_SERVICE
+              value: {{ .ddService | quote }}
+            - name: DD_ENV
+              value: {{ $root.Values.datadog.env | quote }}
+            - name: DD_VERSION
+              value: {{ $root.Values.datadog.version | quote }}
+            {{- if eq $root.Values.datadog.agentHostSource "hostIP" }}
+            - name: DD_AGENT_HOST
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            {{- else }}
+            - name: DD_AGENT_HOST
+              value: {{ required "datadog.agentHost is required when datadog.agentHostSource is not \"hostIP\"" $root.Values.datadog.agentHost | quote }}
+            {{- end }}
+            - name: DD_TRACE_AGENT_PORT
+              value: {{ $root.Values.datadog.traceAgentPort | quote }}
+            - name: DD_DOGSTATSD_PORT
+              value: {{ $root.Values.datadog.dogstatsdPort | quote }}
+            # Ties DogStatsD metrics to this pod so the Agent can tag them with its origin.
+            - name: DD_ENTITY_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
+            - name: DD_TRACE_ENABLED
+              value: {{ $root.Values.datadog.traceEnabled | quote }}
+            - name: DD_LOGS_INJECTION
+              value: {{ $root.Values.datadog.logsInjection | quote }}
+            - name: DD_PROFILING_ENABLED
+              value: {{ $root.Values.datadog.profilingEnabled | quote }}
+            - name: DD_RUNTIME_METRICS_ENABLED
+              value: {{ $root.Values.datadog.runtimeMetricsEnabled | quote }}
+            - name: DD_TRACE_SAMPLE_RATE
+              value: {{ $root.Values.datadog.traceSampleRate | quote }}
+            {{- if and .genai .genai.enabled }}
+            - name: GENAI_ENABLED
+              value: "true"
+            - name: GENAI_URL
+              value: {{ .genai.url | quote }}
+            - name: GENAI_MODEL
+              value: {{ .genai.models | quote }}
+            - name: GENAI_API_KEY
+              value: {{ .genai.apiKey | quote }}
+            {{- end }}
+          livenessProbe:
+            httpGet:
+              path: {{ $root.Values.probes.liveness.path }}
+              port: http
+            initialDelaySeconds: {{ $root.Values.probes.liveness.initialDelaySeconds }}
+            periodSeconds: {{ $root.Values.probes.liveness.periodSeconds }}
+          readinessProbe:
+            httpGet:
+              path: {{ $root.Values.probes.readiness.path }}
+              port: http
+            initialDelaySeconds: {{ $root.Values.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ $root.Values.probes.readiness.periodSeconds }}
+          resources:
+            {{- toYaml (.resources | default $root.Values.resources) | nindent 12 }}
+      {{- with $root.Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $root.Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $root.Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "app.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ .role }}
+    app: {{ $name }}
+    role: {{ .role }}
+spec:
+  type: {{ $root.Values.service.type }}
+  ports:
+    - name: http
+      port: {{ $root.Values.service.port }}
+      targetPort: http
+      protocol: TCP
+  selector:
+    app: {{ $name }}
+{{- if and .expose $root.Values.service.loadBalancer.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-lb
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "app.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ .role }}
+    app: {{ $name }}
+  {{- with $root.Values.service.loadBalancer.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: LoadBalancer
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+  selector:
+    app: {{ $name }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,269 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A newer push to the same branch makes the older run irrelevant.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go build and vet
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go build ./...
+      - run: go vet ./...
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "These files need gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+  chart:
+    name: Chart lint and render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+
+      - name: helm lint
+        run: helm lint charts/datadog-sample-app
+
+      - name: Render with defaults
+        run: helm template rel charts/datadog-sample-app -n test > /dev/null
+
+      # The chart claims to work in any namespace under any release name, which only holds
+      # if every in-cluster URL is derived rather than hardcoded. This is the cheapest way
+      # to catch a regression there.
+      - name: Render under a different release and namespace
+        run: |
+          out="$(helm template other charts/datadog-sample-app -n custom-ns)"
+          if ! echo "$out" | grep -q 'other-datadog-sample-app-catalog.custom-ns.svc.cluster.local'; then
+            echo "downstream URLs did not follow the release name and namespace"
+            exit 1
+          fi
+          if echo "$out" | grep -q 'datadog-sample-app.datadog-sample-app.svc'; then
+            echo "found a hardcoded default namespace in the rendered output"
+            exit 1
+          fi
+          echo "ok"
+
+      - name: Local profile renders no LoadBalancer
+        run: |
+          out="$(helm template rel charts/datadog-sample-app -n test \
+                   --set service.loadBalancer.enabled=false)"
+          if echo "$out" | grep -q 'type: LoadBalancer'; then
+            echo "LoadBalancer rendered despite being disabled"
+            exit 1
+          fi
+          echo "ok"
+
+      - name: Chain validation rejects a bad downstream
+        run: |
+          if helm template rel charts/datadog-sample-app -n test \
+               -f .github/testdata/bad-downstream.yaml 2>/dev/null; then
+            echo "a downstream pointing at a nonexistent service should have failed"
+            exit 1
+          fi
+          echo "ok"
+
+  versions:
+    name: Versions agree
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # A chart whose appVersion disagrees with the image tag it is published alongside
+      # would deploy a different build than it claims to, which is very hard to notice.
+      - name: Chart appVersion matches IMAGE_TAG
+        run: |
+          set -a; . deploy/versions.env; set +a
+          chart_app="$(grep '^appVersion:' charts/datadog-sample-app/Chart.yaml | awk '{print $2}' | tr -d '"')"
+          chart_ver="$(grep '^version:' charts/datadog-sample-app/Chart.yaml | awk '{print $2}')"
+          echo "IMAGE_TAG=$IMAGE_TAG appVersion=$chart_app chart version=$chart_ver APP_CHART_VERSION=$APP_CHART_VERSION"
+          [ "$chart_app" = "$IMAGE_TAG" ] \
+            || { echo "Chart.yaml appVersion ($chart_app) != IMAGE_TAG ($IMAGE_TAG)"; exit 1; }
+          [ "$chart_ver" = "$APP_CHART_VERSION" ] \
+            || { echo "Chart.yaml version ($chart_ver) != APP_CHART_VERSION ($APP_CHART_VERSION)"; exit 1; }
+
+      - name: Terraform chart version defaults match versions.env
+        run: |
+          set -a; . deploy/versions.env; set +a
+          vars=terraform/modules/kubernetes-app/variables.tf
+          for pair in "datadog_chart_version:$DATADOG_CHART_VERSION" \
+                      "groundcover_chart_version:$GROUNDCOVER_CHART_VERSION" \
+                      "app_chart_version:$APP_CHART_VERSION" \
+                      "app_image_tag:$IMAGE_TAG"; do
+            name="${pair%%:*}"; want="${pair#*:}"
+            got="$(awk -v v="variable \"$name\"" '$0 ~ v {f=1} f && /default/ {print; exit}' "$vars" \
+                   | sed 's/.*= *"\(.*\)".*/\1/')"
+            [ "$got" = "$want" ] \
+              || { echo "$name default is \"$got\" but versions.env says \"$want\""; exit 1; }
+          done
+          echo "ok"
+
+      # Terraform silently ignores a TF_VAR_ whose variable does not exist, so a renamed
+      # variable makes the loader stop configuring Terraform with no error anywhere.
+      - name: Every TF_VAR_ export maps to a declared variable
+        run: |
+          # shellcheck disable=SC1091
+          source scripts/load-env.sh 2>/dev/null || true
+          rc=0
+          while IFS='=' read -r key _; do
+            name="${key#TF_VAR_}"
+            if ! grep -rqE "^variable \"$name\"" terraform/*/variables.tf terraform/modules/*/variables.tf; then
+              echo "TF_VAR_$name is exported but no such Terraform variable is declared"
+              rc=1
+            fi
+          done < <(env | grep '^TF_VAR_' | sort)
+          exit $rc
+
+  terraform:
+    name: Terraform validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive terraform/
+      - name: validate each cloud root
+        run: |
+          for c in aws gcp azure; do
+            echo "==> $c"
+            terraform -chdir="terraform/$c" init -backend=false -input=false > /dev/null
+            terraform -chdir="terraform/$c" validate
+          done
+
+  shell:
+    name: Shell lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y shellcheck > /dev/null
+          # load-env.sh is sourced, not executed, so its callers define some of what it
+          # references; -x lets shellcheck follow the source directives.
+          shellcheck -x -S warning scripts/*.sh
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # gitleaks needs the whole history: a key committed and then reverted is still
+          # published, and a shallow clone would not see it.
+          fetch-depth: 0
+
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Belt and braces: gitleaks scans content, this checks that the files which are
+      # supposed to hold real keys are still ignored. Someone editing .gitignore is the
+      # likeliest way for that to regress.
+      - name: Secret-bearing paths stay ignored
+        run: |
+          rc=0
+          for f in .env .env.local terraform/aws/terraform.tfstate secrets.tfvars; do
+            if ! git check-ignore -q "$f"; then
+              echo "$f is NOT gitignored and must be"
+              rc=1
+            fi
+          done
+          if git ls-files --error-unmatch .env > /dev/null 2>&1; then
+            echo ".env is tracked; it must never be"
+            rc=1
+          fi
+          # The example is the template and has to stay tracked, or a fresh clone has
+          # nothing to copy from.
+          if ! git ls-files --error-unmatch .env.example > /dev/null 2>&1; then
+            echo ".env.example must be tracked"
+            rc=1
+          fi
+          [ $rc -eq 0 ] && echo "ok"
+          exit $rc
+
+  install:
+    name: Install on kind and verify the chain
+    runs-on: ubuntu-latest
+    # This is the real test: it proves the chart applies to a live API server, all six
+    # services become ready, cluster DNS resolves every hop, and the chain works.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the image for this commit
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: datadog-sample-app:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: ci
+
+      - name: Load the image into kind
+        run: kind load docker-image datadog-sample-app:ci --name ci
+
+      # No keys, so the installer skips the Agent and the sensor and deploys only the app.
+      # --local disables the LoadBalancer, which kind cannot provision.
+      - name: Install
+        env:
+          IMAGE_REPO: datadog-sample-app
+          IMAGE_TAG: ci
+          KUBE_CONTEXT: kind-ci
+        run: bash scripts/install.sh --local
+
+      - name: Assert the chain reached every hop
+        run: |
+          kubectl get pods -n datadog-sample-app
+          helm test datadog-sample-app -n datadog-sample-app --timeout 5m
+
+      - name: Upgrade in place is idempotent
+        env:
+          IMAGE_REPO: datadog-sample-app
+          IMAGE_TAG: ci
+          KUBE_CONTEXT: kind-ci
+        run: bash scripts/install.sh --local --no-test
+
+      # A test that cannot fail is worth nothing, so confirm it detects a broken chain.
+      - name: Assert the test fails when a hop is removed
+        run: |
+          kubectl scale deploy/datadog-sample-app-ai -n datadog-sample-app --replicas=0
+          kubectl wait --for=delete pod -l app=datadog-sample-app-ai \
+            -n datadog-sample-app --timeout=90s || true
+          if helm test datadog-sample-app -n datadog-sample-app --timeout 3m; then
+            echo "helm test passed with a broken chain, so it is not asserting anything"
+            exit 1
+          fi
+          echo "ok: the broken chain was detected"
+
+      - name: Diagnostics
+        if: failure()
+        run: |
+          kubectl get pods -A
+          kubectl describe pods -n datadog-sample-app
+          kubectl logs -n datadog-sample-app --all-containers \
+            -l app.kubernetes.io/instance=datadog-sample-app --tail=100 || true
+          kubectl logs -n datadog-sample-app \
+            job/datadog-sample-app-test-checkout --tail=50 || true

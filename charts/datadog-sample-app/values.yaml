@@ -1,0 +1,141 @@
+image:
+  repository: ghcr.io/johndexteriv/datadog-sample-app
+  # Defaults to .Chart.AppVersion. Override only to pin a specific build.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+# Every Deployment uses this container name, and the Datadog log-collection annotation
+# key is derived from it (ad.datadoghq.com/<containerName>.logs). Changing one without
+# the other silently disables log collection, so both read from here.
+containerName: datadog-sample-app
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+# Datadog unified service tagging plus tracer/DogStatsD wiring. DD_SERVICE is per-service
+# and comes from the services list below.
+datadog:
+  env: production
+  version: "1.0.0"
+  # The Agent runs as a DaemonSet with host ports, so pods reach it via the node IP.
+  # "hostIP" uses a status.hostIP field ref; "service" uses agentHost verbatim.
+  agentHostSource: hostIP
+  agentHost: ""
+  traceAgentPort: 8126
+  dogstatsdPort: 8125
+  traceEnabled: true
+  logsInjection: true
+  profilingEnabled: true
+  runtimeMetricsEnabled: true
+  traceSampleRate: "1.0"
+
+service:
+  type: ClusterIP
+  port: 80
+  # An extra LoadBalancer Service for whichever entry has expose: true, so the UI and
+  # trace generator are reachable without port-forwarding. Disable on kind.
+  loadBalancer:
+    enabled: true
+    annotations: {}
+
+defaultReplicas: 1
+
+# Per-service replica overrides, keyed by service name, e.g. {frontend: 3}. Takes
+# precedence over a `replicas` field in the services list. This exists because --set on a
+# list index (services[0].replicas=3) replaces the whole element and blanks its siblings;
+# a map merges safely, so callers like Terraform and CI can scale one service in isolation.
+replicaOverrides: {}
+
+resources:
+  requests:
+    memory: 128Mi
+    cpu: 50m
+  limits:
+    memory: 256Mi
+    cpu: 200m
+
+probes:
+  liveness:
+    path: /api/health/live
+    initialDelaySeconds: 15
+    periodSeconds: 10
+  readiness:
+    path: /api/health/ready
+    initialDelaySeconds: 5
+    periodSeconds: 5
+
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podSecurityContext: {}
+securityContext: {}
+
+# The in-cluster test Job run by `helm test`. Drives the full chain and asserts every
+# hop is present, so a broken link fails the install rather than silently under-reporting.
+tests:
+  enabled: true
+  image: curlimages/curl:8.10.1
+  # Requests issued against the exposed entry point, enough to make traces obvious in
+  # both backends without being a load test.
+  requests: 20
+
+# The whole call chain as data. The binary serves every role from one image, switched by
+# APP_ROLE (see main.go), so adding or reordering a hop is a values edit, not a template
+# change. `downstream` names another entry in this list; its cluster DNS is derived at
+# render time so the chart works in any namespace and under any release name.
+services:
+  - name: frontend
+    role: frontend
+    ddService: datadog-sample-frontend
+    downstream: catalog
+    replicas: 2
+    expose: true
+    resources:
+      requests:
+        memory: 192Mi
+        cpu: 100m
+      limits:
+        memory: 448Mi
+        cpu: 300m
+
+  - name: catalog
+    role: catalog
+    ddService: datadog-sample-catalog
+    downstream: inventory
+
+  - name: inventory
+    role: inventory
+    ddService: datadog-sample-inventory
+    downstream: payment
+
+  - name: payment
+    role: payment
+    ddService: datadog-sample-payment
+    downstream: shipping
+
+  - name: shipping
+    role: shipping
+    ddService: datadog-sample-shipping
+    downstream: ai
+
+  # Terminal hop. Makes the mock LLM call so groundcover AI Observability has data.
+  - name: ai
+    role: ai
+    ddService: datadog-sample-ai
+    downstream: ""
+    genai:
+      enabled: true
+      # A real provider host is required: groundcover's eBPF GenAI detection is
+      # hostname-gated, so a self-hosted mock would only register as a plain HTTP span.
+      url: https://api.openai.com/v1/chat/completions
+      models: "gpt-4o-mini,gpt-4o,gpt-4-turbo"
+      # Deliberately invalid, so every call 401s and nothing is ever billed.
+      apiKey: sk-fake-not-a-real-key

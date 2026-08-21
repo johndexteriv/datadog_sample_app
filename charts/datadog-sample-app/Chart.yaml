@@ -1,0 +1,19 @@
+apiVersion: v2
+name: datadog-sample-app
+description: Go sample app emitting Datadog APM traces and DogStatsD metrics across a six-service call chain, for validating Datadog and groundcover ingestion.
+type: application
+
+# version is the chart version. appVersion MUST equal IMAGE_TAG in deploy/versions.env;
+# CI enforces this so a chart can never ship pointing at a different image than it claims.
+version: 1.0.0
+appVersion: "1.0.0"
+
+keywords:
+  - datadog
+  - groundcover
+  - observability
+  - apm
+  - sample
+home: https://github.com/johndexteriv/datadog_sample_app
+sources:
+  - https://github.com/johndexteriv/datadog_sample_app

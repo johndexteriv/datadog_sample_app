@@ -1,0 +1,40 @@
+# Values for the groundcover/groundcover chart (version pinned in deploy/versions.env).
+#
+# Only static configuration lives here. The ingestion token, ingestion site, and clusterId
+# are written into a generated overlay by scripts/install.sh and passed as a second -f.
+
+global:
+  # Sensor-only install: the backend is groundcover's SaaS or your BYOC endpoint, not
+  # something this demo stands up in-cluster.
+  backend:
+    enabled: false
+
+# Enables custom metric ingestion. The Agent posts DogStatsD metrics to the sensor at
+# :8126/datadog; without this they are received and then dropped rather than stored.
+custom-metrics:
+  enabled: true
+
+vector:
+  replicaCount: 1
+
+agent:
+  # Must be agent.sensor, not a top-level `sensor` key: the chart builds the sensor config
+  # from .Values.agent.sensor (templates/agent/config/sensor/config.yaml). A top-level
+  # "sensor" block is accepted by Helm and then silently ignored.
+  sensor:
+    # Every mock LLM call is seen twice: once by eBPF (a real 401 to api.openai.com, so no
+    # token counts) and once as the app's own Datadog span (synthetic tokens and cost).
+    # Drop the eBPF copy so AI Observability shows one span per call, and specifically
+    # keeps the copy carrying usage and cost.
+    #
+    # source is matched case-insensitively on purpose: the docs describe the value as
+    # "ebpf" while query results render it as "eBPF".
+    tracesStaticOttlRules:
+      - ruleName: drop_ebpf_genai_spans
+        conditionLogicOperator: and
+        conditions:
+          - IsMatch(source, "(?i)^ebpf$")
+          - protocol_type == "gen_ai"
+        statements:
+          - set(drop, true)
+        statementsErrorMode: ignore

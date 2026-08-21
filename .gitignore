@@ -1,80 +1,51 @@
-# Go
+### Go ###
 bin/
+dist/
 *.exe
+# Stray binary from the old host-build flow; the Dockerfile now builds in-image.
+/server
 
-target/
-!.mvn/wrapper/maven-wrapper.jar
-!**/src/main/**/target/
-!**/src/test/**/target/
-
-### STS ###
-.apt_generated
-.classpath
-.factorypath
-.project
-.settings
-.springBeans
-.sts4-cache
-
-### IntelliJ IDEA ###
-.idea
-*.iws
+### Editors / OS ###
+.idea/
 *.iml
+*.iws
 *.ipr
-
-### VS Code ###
 .vscode/
-
-### Mac ###
 .DS_Store
 
-### Env / secrets (API keys, tokens) ###
+### Secrets ###
+# .env holds real API keys. The example is the template and must stay tracked.
+# Note: a bare `*.env` pattern would also swallow deploy/versions.env, which is a
+# committed manifest of pinned versions that every deploy path requires.
 .env
 .env.local
 .env.*.local
-*.env
+!.env.example
+!deploy/versions.env
+
+# Values files that may carry tokens. deploy/values/*.yaml are secret-free by design;
+# secrets are injected by scripts/install.sh as a generated overlay.
+deploy/values/*.local.yaml
+deploy/values/*.override.yaml
 
 ### Terraform ###
-terraform/.terraform/
-terraform/**/.terraform/
-terraform/.terraform.lock.hcl
-terraform/**/.terraform.lock.hcl
-terraform/*.tfstate
-terraform/*.tfstate.*
-terraform/**/*.tfstate
-terraform/**/*.tfstate.*
-# Variable definitions and values (variables.tf may contain sensitive defaults)
-terraform/variables.tf
-terraform/common.tfvars
-terraform/*.tfvars
-terraform/terraform.tfvars
-terraform/terraform.tfvars.*
-**/*.tfvars
-terraform/variables.tf.bak
-terraform/variables.tf.orig
-terraform/variables.tf.local
-terraform/.terraform.tfstate.lock.info
-terraform/**/.terraform.tfstate.lock.info
-terraform/crash.log
-terraform/crash.*.log
-terraform/**/crash.log
-terraform/**/crash.*.log
-terraform/override.tf
-terraform/override.tf.json
-terraform/*_override.tf
-terraform/*_override.tf.json
-terraform/**/override.tf
-terraform/**/override.tf.json
-terraform/**/*_override.tf
-terraform/**/*_override.tf.json
+# State can contain secrets in plaintext. Use a remote backend, see terraform/BACKEND.md.
+*.tfstate
+*.tfstate.*
+.terraform/
+.terraform.lock.hcl
+.terraform.tfstate.lock.info
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+# Configuration comes from .env via TF_VAR_*, so any tfvars file here is ad hoc and
+# likely to contain credentials.
+*.tfvars
+*.tfvars.json
 
-### Helm (values with API keys / tokens) ###
-helm/**/values.local.yaml
-helm/**/values.override.yaml
-helm/**/secrets.yaml
-
-### Kubernetes (user-created secret manifests; never commit API keys) ###
-k8s/*-secrets.yaml
-k8s/secrets/
-k8s/datadog-secret.yaml
-k8s/*-secret.yaml
+### Helm ###
+charts/**/charts/
+*.tgz

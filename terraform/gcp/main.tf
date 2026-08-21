@@ -86,6 +86,8 @@ resource "google_container_node_pool" "default" {
 }
 
 resource "google_artifact_registry_repository" "app" {
+  count = var.create_registry ? 1 : 0
+
   location      = var.gcp_region
   repository_id = var.repository_name
   description   = "Datadog sample app images"
@@ -97,7 +99,9 @@ resource "google_artifact_registry_repository" "app" {
 data "google_client_config" "default" {}
 
 locals {
-  registry_url = "${var.gcp_region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.app.repository_id}/datadog-sample-app"
+  # Null unless a private registry was requested. The app image is public, so nothing
+  # needs to be built or pushed for a normal deploy.
+  registry_url = var.create_registry ? "${var.gcp_region}-docker.pkg.dev/${var.project_id}/${one(google_artifact_registry_repository.app[*].repository_id)}/datadog-sample-app" : null
 }
 
 provider "kubernetes" {
@@ -117,14 +121,23 @@ provider "helm" {
 module "kubernetes_app" {
   source = "../modules/kubernetes-app"
 
-  cluster_name              = google_container_cluster.app.name
-  environment               = var.environment
-  app_image                 = var.app_image
-  app_replicas              = var.app_replicas
-  datadog_api_key           = var.datadog_api_key
-  datadog_site              = var.datadog_site
+  cluster_name = google_container_cluster.app.name
+  environment  = var.environment
+
+  app_image_repository = var.app_image_repository
+  app_image_tag        = var.app_image_tag
+  app_replicas         = var.app_replicas
+  app_chart            = var.app_chart
+  app_chart_is_oci     = var.app_chart_is_oci
+  app_chart_version    = var.app_chart_version
+
+  datadog_api_key       = var.datadog_api_key
+  datadog_site          = var.datadog_site
+  datadog_chart_version = var.datadog_chart_version
+
   groundcover_ingestion_key = var.groundcover_ingestion_key
   groundcover_site          = var.groundcover_site
+  groundcover_chart_version = var.groundcover_chart_version
 
   depends_on = [google_container_node_pool.default]
 }

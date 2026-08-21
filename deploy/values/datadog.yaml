@@ -1,0 +1,66 @@
+# Values for the official datadog/datadog chart (version pinned in deploy/versions.env).
+#
+# Only static configuration lives here. Anything environment-specific (API key secret,
+# site, cluster name) and anything derived from the groundcover release name or namespace
+# is written into a generated overlay by scripts/install.sh, which passes it as a second
+# -f after this file.
+#
+# Why an overlay instead of --set: the dual-shipping endpoint values are JSON objects, and
+# helm's --set parses `{...}` as a list literal, silently turning
+#   {"http://host:8126": ["key"]}
+# into
+#   ["http://host:8126": ["key"]]
+# which the Agent cannot parse. Dual shipping then fails quietly.
+
+datadog:
+  # Set by the overlay: apiKeyExistingSecret, site, clusterName.
+
+  # The sample app resolves the Agent through the node IP (status.hostIP) and talks to
+  # host ports, so both of these must be on. Upstream defaults them to false, and with
+  # the defaults the app reports nothing while looking perfectly healthy.
+  apm:
+    portEnabled: true
+    socketEnabled: true
+  dogstatsd:
+    useHostPort: true
+    nonLocalTraffic: true
+    originDetection: true
+
+  logs:
+    enabled: true
+    containerCollectAll: true
+
+  processAgent:
+    enabled: true
+    processCollection: true
+
+  orchestratorExplorer:
+    enabled: true
+
+  # Managed control planes serve the kubelet API with a certificate the Agent cannot
+  # chain to a public root, so verification has to be relaxed to collect kubelet metrics.
+  kubelet:
+    tlsVerify: false
+
+  # Dual shipping to groundcover is configured here, in the Agent, not in the app. The
+  # generated overlay sets DD_APM_ADDITIONAL_ENDPOINTS (traces) and DD_ADDITIONAL_ENDPOINTS
+  # (metrics), both pointing at the sensor on 8126, the latter with a /datadog suffix.
+  # The literal "groundcover-nokeyneeded" is required verbatim, not a real key.
+  #
+  # Primary intake stays Datadog with a real Datadog API key, so a bad groundcover key
+  # degrades to "missing in groundcover" rather than a 403 that stops all telemetry.
+  # ref: https://docs.groundcover.com/integrations/data-sources/datadog/shipping-from-the-datadog-agent
+  envDict: {}
+
+clusterAgent:
+  enabled: true
+  replicas: 1
+  metricsProvider:
+    enabled: false
+
+agents:
+  enabled: true
+
+# Not needed for this demo and the largest single source of install-time failures.
+clusterChecksRunner:
+  enabled: false

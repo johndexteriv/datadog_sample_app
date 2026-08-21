@@ -85,19 +85,66 @@ variable "groundcover_ingestion_key" {
 }
 
 variable "groundcover_site" {
-  description = "Groundcover ingress site passed to the groundcover chart."
+  description = "groundcover ingestion site. app.groundcover.com for SaaS, or your BYOC endpoint."
   type        = string
-  default     = "experiments.platform-dev.grcv.io"
-}
-
-variable "app_image" {
-  description = "Container image for the sample app. Leave empty to skip app deployment."
-  type        = string
-  default     = ""
+  default     = "app.groundcover.com"
 }
 
 variable "app_replicas" {
-  description = "Number of frontend app replicas."
+  description = "Number of frontend replicas. Other services in the chain stay at one."
   type        = number
-  default     = 1
+  default     = 2
+}
+
+# ---------------------------------------------------------------------------
+# Shared app and chart settings. Identical across all cloud roots; the defaults come
+# from deploy/versions.env, which scripts/load-env.sh also exports as TF_VAR_*.
+# ---------------------------------------------------------------------------
+
+variable "app_image_repository" {
+  description = "App image repository. Public, so no build, push, or registry credentials are needed."
+  type        = string
+  default     = "ghcr.io/johndexteriv/datadog-sample-app"
+}
+
+variable "app_image_tag" {
+  description = "App image tag."
+  type        = string
+  default     = "1.0.0"
+}
+
+variable "app_chart" {
+  description = "App chart location: a path inside this repo, or oci://ghcr.io/johndexteriv/charts/datadog-sample-app."
+  type        = string
+  default     = "../../charts/datadog-sample-app"
+}
+
+variable "app_chart_is_oci" {
+  description = "Set true when app_chart is remote, so app_chart_version is applied."
+  type        = bool
+  default     = false
+}
+
+variable "app_chart_version" {
+  description = "App chart version, used only when app_chart_is_oci is true."
+  type        = string
+  default     = "1.0.0"
+}
+
+variable "datadog_chart_version" {
+  description = "Pinned Datadog chart version."
+  type        = string
+  default     = "3.240.0"
+}
+
+variable "groundcover_chart_version" {
+  description = "Pinned groundcover chart version."
+  type        = string
+  default     = "1.12.269"
+}
+
+variable "create_registry" {
+  description = "Create a private container registry. Off by default: the app image is public, so a per-cloud registry is only useful for mirroring it privately."
+  type        = bool
+  default     = false
 }

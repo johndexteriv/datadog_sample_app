@@ -1,0 +1,15 @@
+# Fixture for the CI check that the chart rejects an invalid chain.
+#
+# `catalog` points at a service that does not exist. Without validation this renders
+# happily and the deployed chain dead-ends on a DNS failure at runtime, which looks
+# identical to "the backend is not receiving traces" and is expensive to diagnose.
+services:
+  - name: frontend
+    role: frontend
+    ddService: datadog-sample-frontend
+    downstream: catalog
+    expose: true
+  - name: catalog
+    role: catalog
+    ddService: datadog-sample-catalog
+    downstream: does-not-exist

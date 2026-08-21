@@ -1,0 +1,99 @@
+{{- if .Values.tests.enabled }}
+{{- $entry := "" }}
+{{- range .Values.services }}
+{{- if .expose }}{{ $entry = include "app.componentName" (dict "root" $ "name" .name) }}{{ end }}
+{{- end }}
+{{- if not $entry }}
+{{- fail "tests.enabled requires exactly one entry in services to have expose: true" }}
+{{- end }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "app.fullname" . }}-test-checkout
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-weight": "1"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        {{- include "app.labels" . | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: checkout
+          image: {{ .Values.tests.image }}
+          env:
+            - name: ENTRY
+              value: "http://{{ $entry }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}"
+            - name: REQUESTS
+              value: {{ .Values.tests.requests | quote }}
+            # Space-separated roles the chain must report, derived from the same values
+            # that built the Deployments, so the assertion cannot drift from the topology.
+            - name: EXPECTED_HOPS
+              value: "{{ range $i, $s := .Values.services }}{{ if $i }} {{ end }}{{ $s.role }}{{ end }}"
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              echo "Waiting for $ENTRY to become ready"
+              curl -sf --retry 30 --retry-all-errors --retry-delay 2 \
+                --max-time 90 "$ENTRY/api/health/ready" > /dev/null
+              echo "Ready. Driving $REQUESTS requests through the chain."
+
+              # Deliberately not curl -f: a failing chain returns 502, and -f would abort
+              # the script under `set -e` before any diagnostic could be printed, leaving
+              # the operator with a bare non-zero exit and nothing to act on.
+              response="$(curl -s -w '\n%{http_code}' --max-time 30 "$ENTRY/api/checkout" || true)"
+              status="$(printf '%s' "$response" | tail -n1)"
+              body="$(printf '%s' "$response" | sed '$d')"
+
+              if [ "$status" != "200" ]; then
+                echo "FAIL: /api/checkout returned HTTP ${status:-no response}"
+                [ -n "$body" ] && echo "Response: $body"
+                echo ""
+                echo "A 502 means one service in the chain could not reach the next one."
+                echo "The chain is: $EXPECTED_HOPS"
+                echo "Check which service is not running:"
+                echo "  kubectl get pods -n {{ .Release.Namespace }}"
+                exit 1
+              fi
+              echo "Chain response: $body"
+
+              # Every role must appear in the returned hops array. A missing role means
+              # that service is unreachable, so the trace would be silently truncated.
+              missing=""
+              for hop in $EXPECTED_HOPS; do
+                echo "$body" | grep -q "\"$hop\"" || missing="$missing $hop"
+              done
+              if [ -n "$missing" ]; then
+                echo "FAIL: chain did not reach:$missing"
+                echo "Check that every service is running: kubectl get pods -n {{ .Release.Namespace }}"
+                exit 1
+              fi
+              echo "PASS: chain reached all hops: $EXPECTED_HOPS"
+
+              # Generate enough traffic that traces and metrics are obvious in both
+              # backends, and exercise the other instrumented routes.
+              i=1
+              while [ "$i" -le "$REQUESTS" ]; do
+                for path in /api/users /api/products /api/orders /api/checkout /api/metrics/demo; do
+                  curl -sf -o /dev/null --max-time 15 "$ENTRY$path" \
+                    || echo "warn: $path failed on iteration $i"
+                done
+                i=$((i + 1))
+              done
+              echo "PASS: generated $REQUESTS iterations of API traffic"
+          resources:
+            requests:
+              memory: 32Mi
+              cpu: 20m
+            limits:
+              memory: 64Mi
+              cpu: 100m
+{{- end }}

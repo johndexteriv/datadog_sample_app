@@ -1,0 +1,35 @@
+{{ .Chart.Name }} {{ .Chart.Version }} installed as "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+
+Image: {{ include "app.image" . }}
+Chain: {{ range $i, $s := .Values.services }}{{ if $i }} -> {{ end }}{{ $s.role }}{{ end }}
+
+{{- $entry := "" }}
+{{- range .Values.services }}
+{{- if .expose }}{{ $entry = include "app.componentName" (dict "root" $ "name" .name) }}{{ end }}
+{{- end }}
+{{- if $entry }}
+
+1. Verify the chain end to end:
+
+     helm test {{ .Release.Name }} -n {{ .Release.Namespace }}
+
+2. Open the UI:
+{{- if .Values.service.loadBalancer.enabled }}
+
+     kubectl get svc -n {{ .Release.Namespace }} {{ $entry }}-lb
+
+   The LoadBalancer can take a couple of minutes to get an address. Until then:
+{{- end }}
+
+     kubectl port-forward -n {{ .Release.Namespace }} svc/{{ $entry }} 8080:{{ .Values.service.port }}
+     open http://localhost:8080
+
+3. Generate traffic, then confirm the data landed in both backends:
+
+     make e2e
+{{- end }}
+
+Telemetry is sent to the Datadog Agent at {{ if eq .Values.datadog.agentHostSource "hostIP" }}the node IP{{ else }}{{ .Values.datadog.agentHost }}{{ end }}:{{ .Values.datadog.traceAgentPort }} (traces)
+and :{{ .Values.datadog.dogstatsdPort }} (DogStatsD). The Agent dual-ships to groundcover; it must be
+installed separately (see deploy/values/datadog.yaml). Without a reachable Agent the app
+still serves traffic, it just reports nothing.

@@ -1,6 +1,0 @@
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: datadog-sample-app
-  labels:
-    name: datadog-sample-app

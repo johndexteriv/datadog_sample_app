@@ -1,191 +1,181 @@
-.PHONY: help configure init-config build run run-datadog docker-build docker-run deploy clean test port-forward deploy-aws deploy-gcp deploy-azure deploy-aws-app deploy-gcp-app deploy-azure-app deploy-eks deploy-eks-app teardown-aws teardown-gcp teardown-azure teardown-eks init-aws init-gcp init-azure plan-aws plan-gcp plan-azure outputs-aws outputs-gcp outputs-azure kubeconfig-aws kubeconfig-gcp kubeconfig-azure fmt-terraform validate-terraform generate-traces verify-groundcover
+# Pinned image, chart, and namespace values. Sourced by scripts/load-env.sh too, so Make,
+# the installer, and Terraform can never disagree about what gets deployed.
+include deploy/versions.env
 
-TF_COMMON_ARGS = $(shell [ -f terraform/common.tfvars ] && printf '%s' "-var-file=../common.tfvars")
-TF_FORMAT_FILES = $(shell git ls-files 'terraform/**/*.tf'; git ls-files --others --exclude-standard 'terraform/**/*.tf')
+CLOUD ?= aws
+CHART := charts/datadog-sample-app
+
+# The groundcover sensor is eBPF-based and unreliable under Docker Desktop on macOS, so
+# the local tier skips it by default. On Linux, set SKIP_GC_LOCAL=false to include it.
+SKIP_GC_LOCAL ?= true
+KIND_CLUSTER ?= datadog-sample-app
+
+.DEFAULT_GOAL := help
+.PHONY: help config demo-local demo-up demo-down up down e2e e2e-cloud traces verify \
+        build run run-datadog docker-build docker-buildx clean test \
+        chart-lint chart-template chart-package port-forward \
+        tf-plan tf-outputs tf-fmt tf-validate
 
 help:
-	@echo "Local targets:"
-	@echo "  make build | run | run-datadog | docker-build | docker-run | clean"
-	@echo "  make deploy | port-forward | generate-traces | verify-groundcover"
+	@echo "Deploy the whole stack (app + Datadog Agent + groundcover sensor):"
+	@echo "  make config          Create .env from the example, then edit it"
+	@echo "  make demo-local      Tier 0: local kind cluster (app + Datadog Agent)"
+	@echo "  make demo-up         Tier 1: an existing cluster you already have"
+	@echo "  make up CLOUD=aws    Tier 2: from zero, provisions the cloud cluster too"
 	@echo ""
-	@echo "Config:"
-	@echo "  make configure          # interactively create ignored tfvars files"
-	@echo "  make init-config        # create ignored tfvars files from examples if missing"
-	@echo "  or copy terraform/<cloud>/terraform.tfvars.full.example to terraform/<cloud>/terraform.tfvars"
+	@echo "Verify:"
+	@echo "  make e2e             Prove telemetry reached Datadog and groundcover"
+	@echo "  make e2e-cloud       Full cycle: provision, deploy, verify, destroy"
+	@echo "  make traces          Generate more API traffic"
+	@echo "  make verify          Check sensor health and Agent connectivity"
 	@echo ""
-	@echo "AWS:"
-	@echo "  make deploy-aws | deploy-aws-app | teardown-aws"
-	@echo "  make init-aws | plan-aws | outputs-aws | kubeconfig-aws"
+	@echo "Tear down:"
+	@echo "  make demo-down       Remove the three releases from the current cluster"
+	@echo "  make down CLOUD=aws  Destroy the cloud cluster and everything in it"
 	@echo ""
-	@echo "GCP:"
-	@echo "  make deploy-gcp | deploy-gcp-app | teardown-gcp"
-	@echo "  make init-gcp | plan-gcp | outputs-gcp | kubeconfig-gcp"
-	@echo ""
-	@echo "Azure:"
-	@echo "  make deploy-azure | deploy-azure-app | teardown-azure"
-	@echo "  make init-azure | plan-azure | outputs-azure | kubeconfig-azure"
-	@echo ""
-	@echo "Validation:"
-	@echo "  make fmt-terraform | validate-terraform"
+	@echo "Develop:"
+	@echo "  make build | run | run-datadog | test | clean"
+	@echo "  make docker-build | docker-buildx"
+	@echo "  make chart-lint | chart-template | chart-package"
+	@echo "  make port-forward"
+	@echo "  make tf-plan | tf-outputs | tf-fmt | tf-validate  (CLOUD=aws|gcp|azure)"
 
-# Prompt for cloud, shared keys, and cloud-specific deploy values.
-configure:
-	bash scripts/configure-cloud.sh
+# ---------------------------------------------------------------------------
+# Configuration
+# ---------------------------------------------------------------------------
 
-# Create local ignored tfvars files without overwriting existing values.
-init-config:
-	@test -f terraform/common.tfvars || cp terraform/common.tfvars.example terraform/common.tfvars
-	@test -f terraform/aws/terraform.tfvars || cp terraform/aws/terraform.tfvars.example terraform/aws/terraform.tfvars
-	@test -f terraform/gcp/terraform.tfvars || cp terraform/gcp/terraform.tfvars.example terraform/gcp/terraform.tfvars
-	@test -f terraform/azure/terraform.tfvars || cp terraform/azure/terraform.tfvars.example terraform/azure/terraform.tfvars
-	@echo "Created missing ignored tfvars files. Edit terraform/common.tfvars and the cloud root you plan to deploy."
+config:
+	@if [ -f .env ]; then \
+		echo ".env already exists; leaving it alone."; \
+	else \
+		cp .env.example .env; \
+		chmod 600 .env; \
+		echo "Created .env (mode 600). Fill in DD_API_KEY and GC_INGESTION_KEY, then run: make demo-up"; \
+	fi
 
-# Build the application
+# ---------------------------------------------------------------------------
+# Tier 0: local kind cluster. No cloud account, no cost.
+# ---------------------------------------------------------------------------
+
+demo-local:
+	@command -v kind >/dev/null 2>&1 || { echo "kind is required: brew install kind"; exit 1; }
+	@kind get clusters 2>/dev/null | grep -qx "$(KIND_CLUSTER)" \
+		|| kind create cluster --name "$(KIND_CLUSTER)"
+	@kubectl config use-context "kind-$(KIND_CLUSTER)"
+	KUBE_CONTEXT=kind-$(KIND_CLUSTER) bash scripts/install.sh --local \
+		$(if $(filter true,$(SKIP_GC_LOCAL)),--skip-groundcover,)
+
+# ---------------------------------------------------------------------------
+# Tier 1: a cluster you already have. The fast path.
+# ---------------------------------------------------------------------------
+
+demo-up:
+	bash scripts/install.sh
+
+demo-down:
+	-helm uninstall $(APP_RELEASE) -n $(APP_NAMESPACE)
+	-helm uninstall $(DATADOG_RELEASE) -n $(DATADOG_NAMESPACE)
+	-helm uninstall $(GROUNDCOVER_RELEASE) -n $(GROUNDCOVER_NAMESPACE)
+	-kubectl delete namespace $(APP_NAMESPACE) $(DATADOG_NAMESPACE) $(GROUNDCOVER_NAMESPACE)
+
+# ---------------------------------------------------------------------------
+# Tier 2: from zero, including the cloud cluster.
+# ---------------------------------------------------------------------------
+
+up:
+	bash scripts/deploy-cloud.sh $(CLOUD)
+
+down:
+	bash scripts/teardown-cloud.sh $(CLOUD)
+
+# ---------------------------------------------------------------------------
+# Verification
+# ---------------------------------------------------------------------------
+
+# Queries the Datadog and groundcover APIs to prove data actually arrived. This is the
+# only check that covers the whole path; everything else stops at the cluster edge.
+e2e:
+	bash scripts/e2e-verify.sh
+
+# Full lifecycle against a real cloud: provision, deploy all three releases, assert dual
+# shipping and both backends, then destroy. Teardown runs even on failure, so a broken run
+# does not leave a cluster billing. KEEP=1 skips it for debugging.
+e2e-cloud:
+	bash scripts/e2e-cloud.sh --cloud $(CLOUD) $(if $(KEEP),--keep,) $(if $(LOCAL_CHART),--local-chart,)
+
+traces:
+	bash scripts/generate-traces.sh "$${BASE_URL:-}" "$${LOOPS:-5}"
+
+verify:
+	bash scripts/verify-groundcover.sh
+
+port-forward:
+	kubectl port-forward -n $(APP_NAMESPACE) svc/$(APP_RELEASE)-frontend 8080:80
+
+# ---------------------------------------------------------------------------
+# Local development
+# ---------------------------------------------------------------------------
+
 build:
 	go build -o bin/server .
 
-# Run locally
 run: build
 	./bin/server
 
-# Run with Datadog agent (set DD_AGENT_HOST to your agent host)
 run-datadog: build
-	DD_AGENT_HOST=localhost DD_ENV=local DD_VERSION=1.0.0 ./bin/server
+	DD_AGENT_HOST=localhost DD_ENV=local DD_VERSION=$(IMAGE_TAG) ./bin/server
 
-# Build Docker image (build binary on host for linux/amd64, then copy into image)
+# The Dockerfile is self-contained: it compiles the binary in a builder stage, so no host
+# Go toolchain and no pre-built ./server are needed.
 docker-build:
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-w" -o server . && docker build -t datadog-sample-app:latest . && rm -f server
+	docker build -t datadog-sample-app:latest .
 
-# Run Docker container
-docker-run:
-	docker run -p 8080:8080 \
-		-e DD_AGENT_HOST=host.docker.internal \
-		-e DD_ENV=local \
-		-e DD_VERSION=1.0.0 \
-		datadog-sample-app:latest
+# Multi-arch build. CI uses this on tag; run locally with PUSH=1 to publish by hand.
+docker-buildx:
+	docker buildx build --platform linux/amd64,linux/arm64 \
+		-t $(IMAGE_REPO):$(IMAGE_TAG) $(if $(PUSH),--push,--load) .
 
-# Deploy to any existing Kubernetes cluster using plain manifests.
-# Create the Datadog secret first if you apply k8s/datadog-agent.yaml.
-deploy:
-	kubectl apply -f k8s/datadog-agent.yaml
-	kubectl apply -f k8s/namespace.yaml
-	kubectl apply -f k8s/deployment.yaml
-	kubectl apply -f k8s/microservices.yaml
-	kubectl apply -f k8s/service.yaml
-
-# Clean build artifacts
 clean:
-	rm -rf bin/
+	rm -rf bin/ dist/
 	go clean
 
-# Test APIs (requires app to be running)
+# Local smoke test against `make run`.
 test:
-	@echo "Testing health endpoint..."
-	curl -s http://localhost:8080/api/health | jq .
-	@echo "\nTesting users endpoint..."
-	curl -s http://localhost:8080/api/users | jq .
-	@echo "\nTesting products endpoint..."
-	curl -s http://localhost:8080/api/products | jq .
+	@echo "Health:"   && curl -sf http://localhost:8080/api/health | jq .
+	@echo "Users:"    && curl -sf http://localhost:8080/api/users | jq '. | length'
+	@echo "Products:" && curl -sf http://localhost:8080/api/products | jq '. | length'
+	@echo "Chain:"    && curl -sf http://localhost:8080/api/checkout | jq '.hops'
 
-# Port forward to access app in Kubernetes (service is in namespace datadog-sample-app)
-port-forward:
-	kubectl port-forward -n datadog-sample-app svc/datadog-sample-app 8080:80
+# ---------------------------------------------------------------------------
+# Chart
+# ---------------------------------------------------------------------------
 
-# Deploy cloud infrastructure and shared Kubernetes app layer.
-deploy-aws:
-	bash scripts/deploy-aws.sh
+chart-lint:
+	helm lint $(CHART)
+	helm template $(CHART) >/dev/null
 
-deploy-gcp:
-	bash scripts/deploy-gcp.sh
+chart-template:
+	helm template $(APP_RELEASE) $(CHART) -n $(APP_NAMESPACE)
 
-deploy-azure:
-	bash scripts/deploy-azure.sh
+chart-package:
+	helm package $(CHART) --destination dist/
 
-# Finish app deploy when cluster and registry already exist.
-deploy-aws-app:
-	bash scripts/deploy-aws-app-only.sh
+# ---------------------------------------------------------------------------
+# Terraform
+# ---------------------------------------------------------------------------
 
-deploy-gcp-app:
-	bash scripts/deploy-gcp-app-only.sh
+tf-plan:
+	bash -c 'source scripts/load-env.sh && terraform -chdir=terraform/$(CLOUD) init -input=false && terraform -chdir=terraform/$(CLOUD) plan'
 
-deploy-azure-app:
-	bash scripts/deploy-azure-app-only.sh
+tf-outputs:
+	terraform -chdir=terraform/$(CLOUD) output
 
-# Backward-compatible EKS aliases.
-deploy-eks: deploy-aws
-deploy-eks-app: deploy-aws-app
+tf-fmt:
+	terraform fmt -recursive terraform/
 
-# Tear down cloud infrastructure and shared Kubernetes resources.
-teardown-aws:
-	bash scripts/teardown-aws.sh
-
-teardown-gcp:
-	bash scripts/teardown-gcp.sh
-
-teardown-azure:
-	bash scripts/teardown-azure.sh
-
-# Backward-compatible EKS alias.
-teardown-eks: teardown-aws
-
-# Terraform init helpers.
-init-aws:
-	terraform -chdir=terraform/aws init
-
-init-gcp:
-	terraform -chdir=terraform/gcp init
-
-init-azure:
-	terraform -chdir=terraform/azure init
-
-# Terraform plan helpers. terraform/common.tfvars is included automatically when present.
-plan-aws:
-	terraform -chdir=terraform/aws plan $(TF_COMMON_ARGS)
-
-plan-gcp:
-	terraform -chdir=terraform/gcp plan $(TF_COMMON_ARGS)
-
-plan-azure:
-	terraform -chdir=terraform/azure plan $(TF_COMMON_ARGS)
-
-# Print cloud root outputs, including registry_url, app_image, and kubeconfig command.
-outputs-aws:
-	terraform -chdir=terraform/aws output
-
-outputs-gcp:
-	terraform -chdir=terraform/gcp output
-
-outputs-azure:
-	terraform -chdir=terraform/azure output
-
-# Print the command used to configure kubectl for each managed cluster.
-kubeconfig-aws:
-	terraform -chdir=terraform/aws output -raw configure_kubeconfig_command
-
-kubeconfig-gcp:
-	terraform -chdir=terraform/gcp output -raw configure_kubeconfig_command
-
-kubeconfig-azure:
-	terraform -chdir=terraform/azure output -raw configure_kubeconfig_command
-
-fmt-terraform:
-	terraform fmt $(TF_FORMAT_FILES)
-
-validate-terraform:
-	terraform -chdir=terraform/aws init -backend=false -input=false
-	terraform -chdir=terraform/aws validate
-	terraform -chdir=terraform/gcp init -backend=false -input=false
-	terraform -chdir=terraform/gcp validate
-	terraform -chdir=terraform/azure init -backend=false -input=false
-	terraform -chdir=terraform/azure validate
-
-# Generate traces by hitting APIs.
-# Examples:
-#   make generate-traces
-#   BASE_URL=http://your-load-balancer-hostname LOOPS=10 make generate-traces
-generate-traces:
-	bash scripts/generate-traces.sh "$${BASE_URL:-http://localhost:8080}" "$${LOOPS:-5}"
-
-# Verify Groundcover sensor is running and agent can reach it (requires kubectl context)
-verify-groundcover:
-	bash scripts/verify-groundcover.sh
+tf-validate:
+	@for c in aws gcp azure; do \
+		echo "==> $$c"; \
+		terraform -chdir=terraform/$$c init -backend=false -input=false >/dev/null || exit 1; \
+		terraform -chdir=terraform/$$c validate || exit 1; \
+	done

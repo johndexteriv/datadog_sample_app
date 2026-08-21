@@ -26,8 +26,10 @@ data "aws_availability_zones" "available" {
 }
 
 locals {
-  azs          = slice(data.aws_availability_zones.available.names, 0, 3)
-  registry_url = aws_ecr_repository.app.repository_url
+  azs = slice(data.aws_availability_zones.available.names, 0, 3)
+  # Null unless a private registry was requested. The app image is public, so nothing
+  # needs to be built or pushed for a normal deploy.
+  registry_url = var.create_registry ? one(aws_ecr_repository.app[*].repository_url) : null
 }
 
 module "vpc" {
@@ -91,6 +93,8 @@ module "eks" {
 }
 
 resource "aws_ecr_repository" "app" {
+  count = var.create_registry ? 1 : 0
+
   name                 = var.repository_name
   image_tag_mutability = "MUTABLE"
   force_delete         = true
@@ -105,7 +109,9 @@ resource "aws_ecr_repository" "app" {
 }
 
 resource "aws_ecr_lifecycle_policy" "app" {
-  repository = aws_ecr_repository.app.name
+  count = var.create_registry ? 1 : 0
+
+  repository = aws_ecr_repository.app[0].name
 
   policy = jsonencode({
     rules = [
@@ -151,12 +157,24 @@ provider "helm" {
 module "kubernetes_app" {
   source = "../modules/kubernetes-app"
 
-  cluster_name              = module.eks.cluster_name
-  environment               = var.environment
-  app_image                 = var.app_image
-  app_replicas              = var.app_replicas
-  datadog_api_key           = var.datadog_api_key
-  datadog_site              = var.datadog_site
+  cluster_name = module.eks.cluster_name
+  environment  = var.environment
+
+  app_image_repository = var.app_image_repository
+  app_image_tag        = var.app_image_tag
+  app_replicas         = var.app_replicas
+  app_chart            = var.app_chart
+  app_chart_is_oci     = var.app_chart_is_oci
+  app_chart_version    = var.app_chart_version
+
+  datadog_api_key       = var.datadog_api_key
+  datadog_site          = var.datadog_site
+  datadog_chart_version = var.datadog_chart_version
+
   groundcover_ingestion_key = var.groundcover_ingestion_key
   groundcover_site          = var.groundcover_site
+  groundcover_chart_version = var.groundcover_chart_version
+
+  # Helm needs a reachable API server, which only exists once nodes can register.
+  depends_on = [module.eks]
 }
