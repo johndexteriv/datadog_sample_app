@@ -25,6 +25,7 @@ TF_DIR="$REPO_ROOT/terraform/$CLOUD"
 
 log "Preflight"
 require_tools terraform kubectl helm
+assert_no_tfvars "$TF_DIR"
 
 case "$CLOUD" in
   aws)   require_tools aws ;;

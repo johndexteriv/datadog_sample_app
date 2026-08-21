@@ -24,6 +24,15 @@ TF_DIR="$REPO_ROOT/terraform/$CLOUD"
 
 require_tools terraform
 
+# Deliberately a warning, not the hard failure the deploy path uses. A stray tfvars can
+# misdirect a destroy, but refusing to run would leave a cluster and a NAT gateway billing,
+# which is far worse than proceeding with a caveat.
+for _tfvars in "$TF_DIR"/terraform.tfvars "$TF_DIR"/terraform.tfvars.json \
+               "$TF_DIR"/*.auto.tfvars "$TF_DIR"/*.auto.tfvars.json; do
+  [ -e "$_tfvars" ] && warn "$_tfvars overrides TF_VAR_* from .env; if this destroy targets the wrong resources, that is why"
+done
+unset _tfvars
+
 log "Terraform init ($CLOUD)"
 terraform -chdir="$TF_DIR" init -input=false
 

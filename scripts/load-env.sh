@@ -149,6 +149,27 @@ require_tools() {
   fi
 }
 
+# Terraform auto-loads these filenames and they take precedence over TF_VAR_*, so a stray
+# one silently overrides everything .env just set. That failure is close to invisible:
+# the deploy succeeds, but against a different cluster name than the verifier queries, and
+# the mismatch only shows up as "no metrics found" much later. Refuse to run instead.
+assert_no_tfvars() {
+  local dir="$1"
+  local stray=()
+  local f
+  for f in "$dir"/terraform.tfvars "$dir"/terraform.tfvars.json \
+           "$dir"/*.auto.tfvars "$dir"/*.auto.tfvars.json; do
+    [ -e "$f" ] && stray+=("$f")
+  done
+  if [ ${#stray[@]} -gt 0 ]; then
+    printf '\033[1;31merror:\033[0m Terraform auto-loads these, and they outrank TF_VAR_* from .env:\n' >&2
+    printf '    %s\n' "${stray[@]}" >&2
+    printf '  .env is meant to be the only place configuration lives. Move anything you still\n' >&2
+    printf '  need into .env and delete the file(s), or pass -var explicitly for a one-off.\n' >&2
+    exit 1
+  fi
+}
+
 # Aborts when the live kubectl context is not the one named in .env. Cheap insurance
 # against installing a demo stack into production.
 check_kube_context() {

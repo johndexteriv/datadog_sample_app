@@ -56,6 +56,13 @@ all three chart versions, namespaces). Both the installer and Terraform read it,
 run of every tier produces an identical stack. Any value there can be overridden from the
 environment for a one-off, e.g. `IMAGE_TAG=sha-abc123 make demo-up`.
 
+Terraform reads `.env` through `TF_VAR_*`, and there are deliberately no tfvars files.
+That matters more than it looks: Terraform auto-loads `terraform.tfvars` and `*.auto.tfvars`,
+and those **outrank** `TF_VAR_*`. A leftover one silently wins over `.env`, the deploy still
+succeeds, and the only symptom is the verifier querying a cluster name that was never
+deployed. `scripts/deploy-cloud.sh` refuses to run if it finds one; teardown only warns,
+since refusing to destroy would leave a cluster billing.
+
 ## What gets deployed
 
 Three independent Helm releases, installed in this order:
