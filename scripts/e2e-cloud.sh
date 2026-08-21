@@ -61,9 +61,11 @@ esac
 # Without any one of them this run cannot prove what it claims to prove.
 require_vars DD_API_KEY DD_APP_KEY GC_INGESTION_KEY GC_API_KEY CLUSTER_NAME
 
+# The sensor installs with this as global.groundcover_token, so it must be a Sensor type
+# ingestion key rather than an API key.
 case "$GC_INGESTION_KEY" in
   gcik_*) ok "groundcover ingestion key is well formed" ;;
-  *) warn "GC_INGESTION_KEY does not start with 'gcik_'; if it is not a Third Party key the Agent forwarder will 403" ;;
+  *) warn "GC_INGESTION_KEY does not start with 'gcik_'; the sensor needs a Sensor type ingestion key, not an API key" ;;
 esac
 
 case "$E2E_CLOUD" in
@@ -187,9 +189,19 @@ else
     || { warn "traces are not pointed at $GC_SENSOR_ENDPOINT"; dual_ok=false; }
   echo "$agent_env" | grep -q "DD_ADDITIONAL_ENDPOINTS=.*$GC_METRICS_ENDPOINT" \
     || { warn "metrics are not pointed at $GC_METRICS_ENDPOINT"; dual_ok=false; }
+
+  # An in-cluster sensor does not authenticate the Agent, so groundcover documents this
+  # placeholder as required verbatim. Substituting a real ingestion key here is a tempting
+  # and plausible-looking mistake, so assert the placeholder survived.
+  if ! echo "$agent_env" | grep -q 'groundcover-nokeyneeded'; then
+    warn "the dual-ship endpoints do not carry the literal 'groundcover-nokeyneeded' placeholder"
+    dual_ok=false
+  fi
+
   if $dual_ok; then
     ok "traces  -> $GC_SENSOR_ENDPOINT"
     ok "metrics -> $GC_METRICS_ENDPOINT"
+    ok "placeholder key intact (no real credential on this path)"
     record "Agent dual-ship endpoints configured" pass
   else
     record "Agent dual-ship endpoints configured" fail

@@ -45,7 +45,7 @@ Tear down with `make demo-down` (releases only) or `make down CLOUD=aws` (the cl
 | `DD_API_KEY` | deploying the Agent | Empty skips Datadog entirely |
 | `DD_APP_KEY` | `make e2e` | Reading data back needs an application key too |
 | `DD_SITE` | | `datadoghq.com`, `datadoghq.eu`, `us5.datadoghq.com`, ... |
-| `GC_INGESTION_KEY` | deploying the sensor | Must be a **Third Party** key; empty skips groundcover |
+| `GC_INGESTION_KEY` | deploying the sensor | Must be a **Sensor** key; empty skips groundcover |
 | `GC_API_KEY` | `make e2e` | Distinct from the ingestion key: keys that write cannot read |
 | `GC_SITE` | | `app.groundcover.com`, or your BYOC endpoint |
 | `CLUSTER_NAME` | | How the cluster is labelled in both backends |
@@ -82,12 +82,23 @@ DD_ADDITIONAL_ENDPOINTS     -> http://<release>-sensor.<ns>.svc.cluster.local:81
 ```
 
 Both endpoints are derived from the groundcover release name and namespace rather than
-hardcoded, because the chart prefixes its Service names with the release name. The literal
-`groundcover-nokeyneeded` is used as the key and is correct as-is.
+hardcoded, because the chart prefixes its Service names with the release name.
+
+The key in those endpoints is the literal string `groundcover-nokeyneeded`, and that is
+correct as-is: an in-cluster sensor does not authenticate the Agent, so no real credential
+belongs on this path. Only the non-Kubernetes setup, where the Agent posts to a BYOC HTTPS
+endpoint instead of a Service, needs a real key there. Two distinct credentials are easy to
+conflate:
+
+| | What it authenticates | Type |
+|---|---|---|
+| `GC_INGESTION_KEY` | the sensor to the groundcover backend | **Sensor** ingestion key |
+| `groundcover-nokeyneeded` | nothing; a required-but-ignored placeholder | not a key |
+
 See [groundcover's docs](https://docs.groundcover.com/integrations/data-sources/datadog/shipping-from-the-datadog-agent).
 
-Datadog stays the primary intake with your real Datadog API key, so a bad groundcover key
-degrades to "missing in groundcover" instead of stopping all telemetry.
+Datadog stays the primary intake with your real Datadog API key, so a broken sensor degrades
+to "missing in groundcover" instead of stopping all telemetry.
 
 ### The service chain
 
@@ -180,10 +191,18 @@ defaults the app looks perfectly healthy and reports nothing.
 
 ## Troubleshooting
 
-**`403 API Key invalid` in the Agent logs.** Almost always a standard groundcover
-ingestion key where a Third Party key is required. Create one at Settings → Access →
-Ingestion Keys with type *Third Party*, put it in `.env`, and re-run. The other cause is
-the Agent starting before the sensor exists; re-running the installer fixes the ordering.
+**`403 API Key invalid` in the Agent logs.** Usually the Agent started before the sensor
+existed, so its forwarder had nothing to talk to; re-running the installer fixes the
+ordering. Note that the dual-ship endpoints deliberately carry the literal placeholder
+`groundcover-nokeyneeded` rather than a real key, because an in-cluster sensor does not
+authenticate the Agent, so a 403 here is not about `GC_INGESTION_KEY`. If the message
+mentions Datadog rather than the sensor, check `DD_API_KEY` and `DD_SITE`.
+
+**The sensor pod will not start, or reports 403 to the groundcover backend.** This is where
+`GC_INGESTION_KEY` matters. It must be a **Sensor** type ingestion key, which is what
+`global.groundcover_token` expects. A *Third Party* key is write-only and will not work: the
+sensor also needs the limited read capability that only a Sensor key carries, to pull remote
+configuration. Create one at Settings → Access → Ingestion Keys with type *Sensor*.
 
 **No traces in Datadog.** Check `DD_SITE` matches the org that issued the key, then
 confirm the Agent is reachable: `kubectl logs -n datadog -l app.kubernetes.io/component=agent`.

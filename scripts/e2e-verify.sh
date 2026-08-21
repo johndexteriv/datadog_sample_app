@@ -215,7 +215,7 @@ else
     if [ -n "$dualship_found" ]; then
       pass "groundcover: dual-shipped custom metrics present ($dualship_found)"
     else
-      fail "groundcover: no dual-shipped custom metrics found. The Agent posts DogStatsD metrics to $GC_METRICS_ENDPOINT; check the Agent logs for 403s (a standard ingestion key instead of a Third Party one is the usual cause)."
+      fail "groundcover: no dual-shipped custom metrics found. The Agent posts DogStatsD metrics to $GC_METRICS_ENDPOINT; confirm the sensor Service is reachable from the Agent (make verify) and that datadog.dogstatsd.useHostPort is true so the app can reach the Agent at all."
     fi
 
     # Datadog-forwarded APM metrics, which only exist if the trace stream arrived.

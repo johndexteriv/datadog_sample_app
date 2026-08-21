@@ -70,12 +70,13 @@ if ! $APP_ONLY && ! $DEPLOY_DATADOG && ! $DEPLOY_GROUNDCOVER; then
 fi
 
 if $DEPLOY_GROUNDCOVER && [ -n "$GC_INGESTION_KEY" ]; then
-  # Third Party keys are what the Datadog Agent integration requires. A standard key
-  # surfaces later as a 403 from the Agent forwarder, which is very hard to trace back
-  # to key type, so warn loudly here instead.
+  # This key installs the sensor (global.groundcover_token), so it has to be a Sensor type
+  # ingestion key. Catching an API key pasted here is the point: both are copied from the
+  # same settings area, and the failure otherwise appears much later as the sensor failing
+  # to reach the backend.
   case "$GC_INGESTION_KEY" in
     gcik_*) ok "groundcover ingestion key looks well formed" ;;
-    *) warn "GC_INGESTION_KEY does not start with 'gcik_'. Confirm it is a Third Party ingestion key (Settings -> Access -> Ingestion Keys), or the Datadog Agent forwarder will 403." ;;
+    *) warn "GC_INGESTION_KEY does not start with 'gcik_', so it may not be an ingestion key. The sensor needs a Sensor type ingestion key (Settings -> Access -> Ingestion Keys), not an API key." ;;
   esac
 fi
 

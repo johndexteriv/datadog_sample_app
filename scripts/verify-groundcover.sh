@@ -98,12 +98,13 @@ if kubectl get ns "$DATADOG_NAMESPACE" >/dev/null 2>&1; then
   [ -z "$agent_pod" ] && agent_pod="$(kubectl get pods -n "$DATADOG_NAMESPACE" \
     -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)"
   if [ -n "$agent_pod" ]; then
-    # A 403 here almost always means a standard ingestion key was used where a Third
-    # Party key is required, which is otherwise very hard to attribute.
+    # The dual-ship endpoints carry the literal groundcover-nokeyneeded placeholder, so a
+    # 403 here is not a groundcover key problem. It is either the Agent having started
+    # before the sensor Service existed, or the real Datadog key being rejected.
     forbidden="$(kubectl logs -n "$DATADOG_NAMESPACE" "$agent_pod" --all-containers \
       --tail=500 2>/dev/null | grep -ci '403\|API Key invalid' || true)"
     if [ "${forbidden:-0}" -gt 0 ]; then
-      failed "$forbidden log line(s) mention 403 or 'API Key invalid'. If groundcover is the target, confirm GC_INGESTION_KEY is a Third Party ingestion key."
+      failed "$forbidden log line(s) mention 403 or 'API Key invalid'. Check DD_API_KEY and DD_SITE; if the sensor was installed after the Agent, re-run the installer to fix the ordering."
     else
       pass "no 403 or invalid-key errors in the last 500 Agent log lines"
     fi

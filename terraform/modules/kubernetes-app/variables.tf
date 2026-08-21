@@ -119,7 +119,7 @@ variable "datadog_secret_name" {
 # ---------------------------------------------------------------------------
 
 variable "groundcover_ingestion_key" {
-  description = "groundcover ingestion key. Must be a Third Party key for the Datadog Agent integration. Leave empty to skip groundcover entirely."
+  description = "groundcover ingestion key, passed to the sensor as global.groundcover_token. Must be a Sensor type ingestion key. Leave empty to skip groundcover entirely."
   type        = string
   sensitive   = true
   default     = ""
