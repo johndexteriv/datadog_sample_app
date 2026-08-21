@@ -70,6 +70,12 @@ fi
 : "${KUBE_CONTEXT:=}"
 : "${GCP_PROJECT_ID:=}"
 
+# Whether to assert that data arrived in Datadog. The Agent still ships there either way,
+# since it is what forwards to the sensor; this only controls reading the data back. Set
+# false when you only care about groundcover, or when the Datadog org that issued the key
+# cannot be queried. Reads are reported as skipped, never as passed.
+: "${VERIFY_DATADOG:=true}"
+
 # Which components are in play. Empty key means "skip", matching the behavior the
 # Terraform roots have always documented.
 DEPLOY_DATADOG=false
@@ -94,6 +100,7 @@ DD_SECRET_NAME="${DD_SECRET_NAME:-datadog-api-key}"
 
 export DD_SITE GC_SITE CLUSTER_NAME ENVIRONMENT CLOUD DD_API_KEY DD_APP_KEY \
   GC_INGESTION_KEY GC_API_KEY GC_BACKEND_ID GC_API_URL KUBE_CONTEXT GCP_PROJECT_ID \
+  VERIFY_DATADOG \
   DEPLOY_DATADOG DEPLOY_GROUNDCOVER GC_SENSOR_BASE GC_SENSOR_ENDPOINT GC_METRICS_ENDPOINT \
   DD_SECRET_NAME
 

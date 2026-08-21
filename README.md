@@ -48,8 +48,11 @@ Tear down with `make demo-down` (releases only) or `make down CLOUD=aws` (the cl
 | `GC_INGESTION_KEY` | deploying the sensor | Must be a **Sensor** key; empty skips groundcover |
 | `GC_API_KEY` | `make e2e` | Distinct from the ingestion key: keys that write cannot read |
 | `GC_SITE` | | `app.groundcover.com`, or your BYOC endpoint |
+| `GC_API_URL` | `make e2e` | Read API. Central even for BYOC, so it differs from `GC_SITE` |
+| `GC_BACKEND_ID` | `make e2e` | Needed when the account has more than one backend |
 | `CLUSTER_NAME` | | How the cluster is labelled in both backends |
 | `KUBE_CONTEXT` | | When set, the installer refuses to run against any other context |
+| `VERIFY_DATADOG` | | `false` skips asserting data reached Datadog; shipping is unaffected |
 
 Versions are pinned separately in [`deploy/versions.env`](deploy/versions.env) (image tag,
 all three chart versions, namespaces). Both the installer and Terraform read it, so every
@@ -151,6 +154,16 @@ really point at the sensor, query both backends, then destroy everything. It nee
 credentials and checks for them before provisioning, so a missing one fails in seconds
 rather than twenty minutes in. Teardown runs from an exit trap, so a failure anywhere still
 destroys the cluster; pass `KEEP=1` to keep it for debugging. Budget 25 to 35 minutes.
+
+`make e2e-cloud NO_DD_VERIFY=1` keeps the Agent shipping and dual-shipping but stops
+asserting the data arrived in Datadog, for when only groundcover matters or the Datadog org
+cannot be queried. `DD_API_KEY` is still required, because the Agent is what forwards to the
+sensor; only `DD_APP_KEY` becomes unnecessary. The Datadog checks report as skipped rather
+than passed, so a run can never imply it verified something it did not.
+
+Every groundcover assertion is scoped to `cluster="$CLUSTER_NAME"`. This matters on a shared
+or multi-tenant backend, where an unscoped query matches other clusters' series and reports a
+pass while nothing was actually forwarded.
 
 ## API endpoints
 

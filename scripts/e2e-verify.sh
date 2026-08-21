@@ -100,7 +100,11 @@ dd_spans_count() {
     2>/dev/null | jq -r '(.data // []) | length' 2>/dev/null || echo 0
 }
 
-if ! $DEPLOY_DATADOG; then
+if [ "$VERIFY_DATADOG" != true ]; then
+  # The Agent still ships to Datadog; only reading it back is switched off. Reported as a
+  # skip so the summary can never imply Datadog was verified when it was not.
+  skip "Datadog readback disabled (VERIFY_DATADOG=$VERIFY_DATADOG); groundcover assertions still apply"
+elif ! $DEPLOY_DATADOG; then
   skip "Datadog not deployed (DD_API_KEY is empty)"
 elif [ -z "$DD_APP_KEY" ]; then
   fail "Datadog spans/metrics: DD_APP_KEY is not set. Reading data back needs an application key in addition to the API key. Create one at Organization Settings -> Application Keys and add DD_APP_KEY to .env."
@@ -201,11 +205,14 @@ else
     # The dual-shipped DogStatsD metrics. Datadog metric names are dot-separated and
     # Prometheus names are underscore-separated, and which form is stored depends on the
     # ingestion path, so accept either rather than guessing.
+    # Every candidate is scoped to this cluster. Unscoped, they match any cluster shipping
+    # to the same backend, so a shared or multi-tenant backend would report a pass on
+    # somebody else's data, or on this cluster's own data from a previous run.
     dualship_found=""
     for candidate in \
-      'datadog_sample_app_checkout_hops' \
-      'datadog_sample_app_checkout_hops_total' \
-      '{__name__=~"datadog_sample_app.*"}'
+      "datadog_sample_app_checkout_hops{cluster=\"$CLUSTER_NAME\"}" \
+      "datadog_sample_app_checkout_hops_total{cluster=\"$CLUSTER_NAME\"}" \
+      "{__name__=~\"datadog_sample_app.*\", cluster=\"$CLUSTER_NAME\"}"
     do
       if [ "$(gc_result_count "$candidate")" -gt 0 ] 2>/dev/null; then
         dualship_found="$candidate"
@@ -218,8 +225,10 @@ else
       fail "groundcover: no dual-shipped custom metrics found. The Agent posts DogStatsD metrics to $GC_METRICS_ENDPOINT; confirm the sensor Service is reachable from the Agent (make verify) and that datadog.dogstatsd.useHostPort is true so the app can reach the Agent at all."
     fi
 
-    # Datadog-forwarded APM metrics, which only exist if the trace stream arrived.
-    if [ "$(gc_result_count '{__name__=~"trace_.*"}')" -gt 0 ] 2>/dev/null; then
+    # Datadog-forwarded APM metrics, which only exist if the trace stream arrived. Scoped to
+    # this cluster for the same reason as above: unscoped, this passes on any cluster's
+    # trace_* series and would claim dual shipping worked when nothing was forwarded at all.
+    if [ "$(gc_result_count "{__name__=~\"trace_.*\", cluster=\"$CLUSTER_NAME\"}")" -gt 0 ] 2>/dev/null; then
       pass "groundcover: Datadog APM metrics present (trace_*)"
     else
       # Not fatal: APM metric forwarding depends on the Agent's trace pipeline and may
@@ -265,4 +274,8 @@ if [ "$PASS" -eq 0 ]; then
   warn "set DD_API_KEY/DD_APP_KEY and GC_INGESTION_KEY/GC_API_KEY in .env, then deploy"
   exit 1
 fi
-log "Telemetry confirmed in every configured backend"
+if [ "$SKIP" -gt 0 ]; then
+  log "Telemetry confirmed in every backend that was checked ($SKIP skipped, see above)"
+else
+  log "Telemetry confirmed in every configured backend"
+fi

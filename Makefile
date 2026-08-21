@@ -100,8 +100,10 @@ e2e:
 # Full lifecycle against a real cloud: provision, deploy all three releases, assert dual
 # shipping and both backends, then destroy. Teardown runs even on failure, so a broken run
 # does not leave a cluster billing. KEEP=1 skips it for debugging.
+# NO_DD_VERIFY=1 keeps the Datadog Agent shipping and dual-shipping but stops asserting that
+# the data arrived in Datadog, for when only groundcover matters.
 e2e-cloud:
-	bash scripts/e2e-cloud.sh --cloud $(CLOUD) $(if $(KEEP),--keep,) $(if $(LOCAL_CHART),--local-chart,)
+	bash scripts/e2e-cloud.sh --cloud $(CLOUD) $(if $(KEEP),--keep,) $(if $(LOCAL_CHART),--local-chart,) $(if $(NO_DD_VERIFY),--no-datadog-verify,)
 
 traces:
 	bash scripts/generate-traces.sh "$${BASE_URL:-}" "$${LOOPS:-5}"

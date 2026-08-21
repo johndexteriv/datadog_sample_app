@@ -3,10 +3,11 @@
 # Agent and the groundcover sensor, prove telemetry reached both backends, then destroy
 # everything.
 #
-#   ./scripts/e2e-cloud.sh                # CLOUD from .env, published chart
+#   ./scripts/e2e-cloud.sh                     # CLOUD from .env, published chart
 #   ./scripts/e2e-cloud.sh --cloud gcp
-#   ./scripts/e2e-cloud.sh --keep         # leave the cluster up for debugging
-#   ./scripts/e2e-cloud.sh --local-chart  # test the working copy instead of the release
+#   ./scripts/e2e-cloud.sh --keep              # leave the cluster up for debugging
+#   ./scripts/e2e-cloud.sh --local-chart       # test the working copy instead of the release
+#   ./scripts/e2e-cloud.sh --no-datadog-verify # only prove groundcover received the data
 #
 # Teardown runs from an EXIT trap rather than as a final step, so a failure anywhere still
 # destroys the cluster. Leaving an EKS control plane and a NAT gateway running because a
@@ -23,14 +24,16 @@ E2E_CLOUD="$CLOUD"
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --cloud)       E2E_CLOUD="${2:?--cloud needs a value}"; shift ;;
-    --keep)        KEEP=true ;;
-    --local-chart) USE_LOCAL_CHART=true ;;
-    -h|--help)     sed -n '2,14p' "$0"; exit 0 ;;
-    *)             die "unknown flag: $1 (try --help)" ;;
+    --cloud)              E2E_CLOUD="${2:?--cloud needs a value}"; shift ;;
+    --keep)               KEEP=true ;;
+    --local-chart)        USE_LOCAL_CHART=true ;;
+    --no-datadog-verify)  VERIFY_DATADOG=false ;;
+    -h|--help)            sed -n '2,16p' "$0"; exit 0 ;;
+    *)                    die "unknown flag: $1 (try --help)" ;;
   esac
   shift
 done
+export VERIFY_DATADOG
 
 case "$E2E_CLOUD" in
   aws|gcp|azure) ;;
@@ -57,9 +60,15 @@ case "$E2E_CLOUD" in
   azure) require_tools az ;;
 esac
 
-# All four credentials are needed: two to deploy the agents, two to read the data back.
-# Without any one of them this run cannot prove what it claims to prove.
-require_vars DD_API_KEY DD_APP_KEY GC_INGESTION_KEY GC_API_KEY CLUSTER_NAME
+# DD_API_KEY is always required even when Datadog is not being verified: the Agent is what
+# forwards to the sensor, so without it there is no dual shipping to observe. DD_APP_KEY is
+# only ever used to read Datadog back, so it is required exactly when that is being checked.
+require_vars DD_API_KEY GC_INGESTION_KEY GC_API_KEY CLUSTER_NAME
+if [ "$VERIFY_DATADOG" = true ]; then
+  require_vars DD_APP_KEY
+else
+  warn "Datadog readback disabled: the Agent still ships and still dual-ships, but this run will not prove data arrived in Datadog"
+fi
 
 # The sensor installs with this as global.groundcover_token, so it must be a Sensor type
 # ingestion key rather than an API key.
